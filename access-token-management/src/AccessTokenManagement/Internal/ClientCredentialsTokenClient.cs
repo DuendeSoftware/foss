@@ -160,7 +160,10 @@ internal class ClientCredentialsTokenClient(
             metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.ClientCredentials, response.Error);
             logger.FailedToRequestAccessTokenForClient(LogLevel.Error, clientName, response.Error, response.ErrorDescription);
 
-            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription ?? "unknown");
+            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription ?? "unknown") with
+            {
+                HttpStatusCode = response.HttpResponse?.StatusCode
+            };
         }
 
         var token = new ClientCredentialsToken

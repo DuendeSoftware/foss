@@ -74,6 +74,24 @@ public class UserTokenRequestConcurrencyTests
     }
 
     [Fact]
+    public async Task Concurrent_refreshes_sharing_a_failed_token_request_should_all_see_its_http_status_code()
+    {
+        _tokenEndpoint.Failure = new FailedResult("Service Unavailable") { HttpStatusCode = System.Net.HttpStatusCode.ServiceUnavailable };
+        var sut = CreateSut();
+
+        var first = sut.GetAccessTokenAsync(_user, ForResource("urn:res1"), _ct);
+        await _tokenEndpoint.FirstRequestStarted.WaitAsync(_ct);
+        var second = sut.GetAccessTokenAsync(_user, ForResource("urn:res1"), _ct);
+        await WaitUntilAsync(() => _control.Entered == 2);
+
+        _tokenEndpoint.Release();
+
+        (await first).FailedResult!.HttpStatusCode.ShouldBe(System.Net.HttpStatusCode.ServiceUnavailable);
+        (await second).FailedResult!.HttpStatusCode.ShouldBe(System.Net.HttpStatusCode.ServiceUnavailable);
+        _tokenEndpoint.Calls.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Concurrent_refreshes_with_different_client_assertions_should_not_share_a_token()
     {
         var sut = CreateSut();
@@ -164,6 +182,7 @@ public class UserTokenRequestConcurrencyTests
 
         public int Calls => _calls;
         public Task FirstRequestStarted => _firstRequestStarted.Task;
+        public FailedResult? Failure { get; set; }
         public void Release() => _gate.TrySetResult();
 
         public async Task<TokenResult<UserToken>> RefreshAccessTokenAsync(UserRefreshToken userToken, UserTokenRequestParameters parameters, CancellationToken ct = default)
@@ -171,6 +190,11 @@ public class UserTokenRequestConcurrencyTests
             Interlocked.Increment(ref _calls);
             _firstRequestStarted.TrySetResult();
             await _gate.Task;
+
+            if (Failure != null)
+            {
+                return Failure;
+            }
 
             return new UserToken
             {

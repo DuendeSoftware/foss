@@ -142,6 +142,7 @@
         public FailedResult(string Error, string? ErrorDescription = null) { }
         public string Error { get; init; }
         public string? ErrorDescription { get; init; }
+        public System.Net.HttpStatusCode? HttpStatusCode { get; init; }
         public override string ToString() { }
     }
     public readonly struct ForceTokenRenewal : System.IEquatable<Duende.AccessTokenManagement.ForceTokenRenewal>

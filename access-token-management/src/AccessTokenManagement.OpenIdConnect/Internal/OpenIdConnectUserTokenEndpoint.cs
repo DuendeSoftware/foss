@@ -158,7 +158,10 @@ internal class OpenIdConnectUserTokenEndpoint(
         {
             logger.FailedToRefreshAccessToken(LogLevel.Warning, response.Error, response.ErrorDescription);
             metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.User, response.Error);
-            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription);
+            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription) with
+            {
+                HttpStatusCode = response.HttpResponse?.StatusCode
+            };
         }
 
         metrics.TokenRetrieved(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.User);

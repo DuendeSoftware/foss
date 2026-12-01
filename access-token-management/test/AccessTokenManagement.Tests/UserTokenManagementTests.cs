@@ -473,6 +473,38 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
     }
 
     [Fact]
+    public async Task Failed_refresh_exposes_token_endpoint_http_status_code()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+
+        // Short lifetime so the first use triggers a refresh
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "refresh_token")
+            .Respond(System.Net.HttpStatusCode.ServiceUnavailable);
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_error"), _ct);
+        var failure = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
+
+        failure.ShouldNotBeNull();
+        failure.HttpStatusCode.ShouldBe(System.Net.HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
     public async Task Resources_get_distinct_tokens()
     {
         var mockHttp = new MockHttpMessageHandler();

@@ -146,6 +146,54 @@ public class BackChannelClientTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Bodyless_non_400_token_endpoint_failure_exposes_http_status_code()
+    {
+        var token = await GetClientCredentialsTokenAsync(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+        token.FailedResult!.HttpStatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Non_json_400_token_endpoint_failure_exposes_http_status_code()
+    {
+        var token = await GetClientCredentialsTokenAsync(_ => new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("not an oauth error", Encoding.UTF8, "text/plain")
+        });
+
+        token.FailedResult!.HttpStatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Token_endpoint_failure_without_http_response_has_no_http_status_code()
+    {
+        var token = await GetClientCredentialsTokenAsync(_ => throw new HttpRequestException("connection refused"));
+
+        token.FailedResult!.HttpStatusCode.ShouldBeNull();
+    }
+
+    private async Task<TokenResult<ClientCredentialsToken>> GetClientCredentialsTokenAsync(
+        Func<HttpRequestMessage, HttpResponseMessage> respond)
+    {
+        var services = new ServiceCollection();
+
+        services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+
+        var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When(The.TokenEndpoint.ToString()).Respond(respond);
+
+        services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => mockHttp);
+
+        var sut = services.BuildServiceProvider().GetRequiredService<IClientCredentialsTokenManager>();
+        var token = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+
+        token.Succeeded.ShouldBeFalse();
+        return token;
+    }
+
+    [Fact]
     public async Task Getting_a_token_with_different_scope_twice_sequentially_will_result_in_two_calls()
     {
         var services = new ServiceCollection();
