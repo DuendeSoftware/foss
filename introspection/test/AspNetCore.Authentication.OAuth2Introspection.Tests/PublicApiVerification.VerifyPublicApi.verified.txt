@@ -28,6 +28,8 @@ namespace Duende.AspNetCore.Authentication.OAuth2Introspection.Infrastructure
     {
         public static System.Func<Duende.AspNetCore.Authentication.OAuth2Introspection.OAuth2IntrospectionOptions, string, string> CacheKeyFromToken() { }
     }
+    [System.Obsolete("ClaimConverter is no longer used by the introspection handler and will be removed" +
+        " in a future major version.")]
     public class ClaimConverter : System.Text.Json.Serialization.JsonConverter<System.Security.Claims.Claim>
     {
         public ClaimConverter() { }
@@ -41,8 +43,11 @@ namespace Duende.AspNetCore.Authentication.OAuth2Introspection.Infrastructure
     public class ClaimLite
     {
         public ClaimLite() { }
+        public string? Issuer { get; init; }
+        public string? OriginalIssuer { get; init; }
         public required string Type { get; init; }
         public required string Value { get; init; }
+        public string? ValueType { get; init; }
     }
     public static class TokenRetrieval
     {

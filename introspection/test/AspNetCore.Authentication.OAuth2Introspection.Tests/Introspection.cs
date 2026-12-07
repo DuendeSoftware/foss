@@ -418,6 +418,50 @@ public class Introspection
     }
 
     [Fact]
+    public async Task ActiveToken_With_Caching_Keeps_Claim_Issuer_And_ValueType()
+    {
+        var introspectionCalls = 0;
+        var principals = new List<ClaimsPrincipal>();
+        var handler = new IntrospectionEndpointHandler(IntrospectionEndpointHandler.Behavior.Active, TimeSpan.FromHours(1))
+        {
+            AdditionalValues =
+            {
+                { "iss", "https://authority.com" },
+                { "sub", "alice" },
+                { "cnf", new Dictionary<string, string> { { "x5t#S256", "thumbprint" } } }
+            }
+        };
+        var client = await PipelineFactory.CreateClient(o =>
+        {
+            _options(o);
+
+            o.CacheDuration = TimeSpan.FromMinutes(10);
+            o.Events.OnSendingRequest = e =>
+            {
+                introspectionCalls++;
+                return Task.CompletedTask;
+            };
+            o.Events.OnTokenValidated = e =>
+            {
+                principals.Add(e.Principal!);
+                return Task.CompletedTask;
+            };
+        }, handler);
+
+        client.SetBearerToken("sometoken");
+
+        (await client.GetAsync("http://test", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await client.GetAsync("http://test", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        introspectionCalls.ShouldBe(1);
+        var live = principals[0].Claims.Select(c => (c.Type, c.Value, c.ValueType, c.Issuer, c.OriginalIssuer)).ToList();
+        var cached = principals[1].Claims.Select(c => (c.Type, c.Value, c.ValueType, c.Issuer, c.OriginalIssuer)).ToList();
+        live.Single(c => c.Type == "cnf")
+            .ShouldBe(("cnf", "{\"x5t#S256\":\"thumbprint\"}", "JSON", "https://authority.com", "https://authority.com"));
+        cached.ShouldBe(live);
+    }
+
+    [Fact]
     public async Task ActiveToken_With_Caching_Ttl_Shorter_Than_Duration()
     {
         var handler = new IntrospectionEndpointHandler(IntrospectionEndpointHandler.Behavior.Active, TimeSpan.FromMinutes(5));

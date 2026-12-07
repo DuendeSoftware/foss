@@ -16,13 +16,20 @@ internal class ClaimSerializer : IHybridCacheSerializer<IEnumerable<Claim>>
 
         var claimsLight = JsonSerializer.Deserialize(ref reader, DuendeIntrospectionSerializationContext.Default.IEnumerableClaimLite)!;
 
-        return claimsLight.Select(claimLite => new Claim(claimLite.Type, claimLite.Value));
+        return claimsLight.Select(claimLite => new Claim(claimLite.Type, claimLite.Value, claimLite.ValueType, claimLite.Issuer, claimLite.OriginalIssuer));
     }
 
     public void Serialize(IEnumerable<Claim> value, IBufferWriter<byte> target)
     {
         using var writer = new Utf8JsonWriter(target);
-        var claimsLite = value.Select(claim => new ClaimLite { Type = claim.Type, Value = claim.Value });
+        var claimsLite = value.Select(claim => new ClaimLite
+        {
+            Type = claim.Type,
+            Value = claim.Value,
+            ValueType = claim.ValueType,
+            Issuer = claim.Issuer,
+            OriginalIssuer = claim.OriginalIssuer
+        });
 
         JsonSerializer.Serialize(writer, claimsLite, DuendeIntrospectionSerializationContext.Default.IEnumerableClaimLite);
     }

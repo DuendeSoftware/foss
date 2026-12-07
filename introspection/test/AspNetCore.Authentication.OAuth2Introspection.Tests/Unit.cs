@@ -1,6 +1,8 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Security.Claims;
+using System.Text.Json;
 using Duende.AspNetCore.Authentication.OAuth2Introspection.Infrastructure;
 using Duende.AspNetCore.Authentication.OAuth2Introspection.Util;
 using Microsoft.AspNetCore.Http;
@@ -46,4 +48,19 @@ public static class Unit
         var actual = TokenRetrieval.FromQueryString()(request);
         actual.ShouldBe(expected);
     }
+
+#pragma warning disable CS0618
+    [Fact]
+    public static void ClaimConverter_Round_Trip_Keeps_All_Claim_Properties()
+    {
+        var options = new JsonSerializerOptions { Converters = { new ClaimConverter() } };
+        var claim = new Claim("cnf", "{\"x5t#S256\":\"thumbprint\"}", "JSON", "https://authority.com", "https://original.com");
+
+        var json = JsonSerializer.Serialize(claim, options);
+        var actual = JsonSerializer.Deserialize<Claim>(json, options)!;
+
+        (actual.Type, actual.Value, actual.ValueType, actual.Issuer, actual.OriginalIssuer)
+            .ShouldBe(("cnf", "{\"x5t#S256\":\"thumbprint\"}", "JSON", "https://authority.com", "https://original.com"));
+    }
+#pragma warning restore CS0618
 }
