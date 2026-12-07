@@ -417,8 +417,10 @@ public class Introspection
         introspectionCalls.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task ActiveToken_With_Caching_Keeps_Claim_Issuer_And_ValueType()
+    [Theory]
+    [InlineData("https://authority.com", "https://authority.com")]
+    [InlineData(null, "LOCAL AUTHORITY")]
+    public async Task ActiveToken_With_Caching_Keeps_Claim_Issuer_And_ValueType(string? issuer, string expectedIssuer)
     {
         var introspectionCalls = 0;
         var principals = new List<ClaimsPrincipal>();
@@ -426,11 +428,14 @@ public class Introspection
         {
             AdditionalValues =
             {
-                { "iss", "https://authority.com" },
                 { "sub", "alice" },
                 { "cnf", new Dictionary<string, string> { { "x5t#S256", "thumbprint" } } }
             }
         };
+        if (issuer != null)
+        {
+            handler.AdditionalValues.Add("iss", issuer);
+        }
         var client = await PipelineFactory.CreateClient(o =>
         {
             _options(o);
@@ -457,7 +462,7 @@ public class Introspection
         var live = principals[0].Claims.Select(c => (c.Type, c.Value, c.ValueType, c.Issuer, c.OriginalIssuer)).ToList();
         var cached = principals[1].Claims.Select(c => (c.Type, c.Value, c.ValueType, c.Issuer, c.OriginalIssuer)).ToList();
         live.Single(c => c.Type == "cnf")
-            .ShouldBe(("cnf", "{\"x5t#S256\":\"thumbprint\"}", "JSON", "https://authority.com", "https://authority.com"));
+            .ShouldBe(("cnf", "{\"x5t#S256\":\"thumbprint\"}", "JSON", expectedIssuer, expectedIssuer));
         cached.ShouldBe(live);
     }
 
