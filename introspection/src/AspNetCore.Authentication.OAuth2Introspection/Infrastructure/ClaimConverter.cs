@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 
 namespace Duende.AspNetCore.Authentication.OAuth2Introspection.Infrastructure;
 
+[Obsolete("ClaimConverter is no longer used by the introspection handler and will be removed in a future major version.")]
 public class ClaimConverter : JsonConverter<Claim>
 {
     [RequiresUnreferencedCode("Calls System.Text.Json.JsonSerializer.Deserialize<TValue>(Utf8JsonReader, JsonSerializerOptions)")]
@@ -18,7 +19,7 @@ public class ClaimConverter : JsonConverter<Claim>
 #pragma warning restore IL2046
     {
         var source = JsonSerializer.Deserialize<ClaimLite>(ref reader, options)!;
-        var target = new Claim(source.Type, source.Value);
+        var target = new Claim(source.Type, source.Value, source.ValueType, source.Issuer, source.OriginalIssuer);
 
         return target;
     }
@@ -31,7 +32,10 @@ public class ClaimConverter : JsonConverter<Claim>
         var target = new ClaimLite
         {
             Type = value.Type,
-            Value = value.Value
+            Value = value.Value,
+            ValueType = value.ValueType,
+            Issuer = value.Issuer,
+            OriginalIssuer = value.OriginalIssuer
         };
 
         JsonSerializer.Serialize(writer, target, options);
