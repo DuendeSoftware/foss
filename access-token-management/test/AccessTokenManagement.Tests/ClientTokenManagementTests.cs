@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using Duende.AccessTokenManagement.DPoP;
 using Duende.AccessTokenManagement.Framework;
@@ -589,6 +590,35 @@ public class ClientTokenManagementTests
     }
 
     [Fact]
+    public async Task Failed_token_request_should_be_returned_when_cache_throws_exception()
+    {
+        _services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+
+        var fakeHybridCache = new FakeHybridCache();
+        _services.AddSingleton<HybridCache>(fakeHybridCache);
+        fakeHybridCache.OnGetOrCreate = () => throw new InvalidOperationException("Cache error");
+
+        _mockHttp.Expect("/connect/token")
+            .Respond(HttpStatusCode.ServiceUnavailable);
+
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var result = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+
+        result.Succeeded.ShouldBeFalse();
+        result.FailedResult.ShouldBe(new FailedResult("Service Unavailable", "unknown")
+        {
+            StatusCode = HttpStatusCode.ServiceUnavailable,
+            Kind = TokenFailureKind.ErrorResponse
+        });
+    }
+
+    [Fact]
     public async Task Service_should_always_hit_network_with_force_renewal()
     {
         _services.AddClientCredentialsTokenManagement()
@@ -688,6 +718,63 @@ public class ClientTokenManagementTests
         {
             DPoPJsonWebKey = The.JsonWebKey
         });
+    }
+
+    [Theory]
+    [MemberData(nameof(TokenEndpointFailures))]
+    public async Task Failed_token_request_should_carry_status_kind_and_oauth_error(string behaviour, Func<HttpResponseMessage> respond, FailedResult expected)
+    {
+        _services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+
+        var request = _mockHttp.Expect("/connect/token").Respond(_ => respond());
+
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var result = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+
+        result.Succeeded.ShouldBeFalse();
+        result.FailedResult.ShouldBe(expected);
+        _mockHttp.GetMatchCount(request).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Failed_dpop_nonce_retry_should_carry_status_kind_and_oauth_error()
+    {
+        var proof = new TestDPoPProofService { ProofToken = "proof_token", AppendNonce = true };
+        _services.AddSingleton<IDPoPProofService>(proof);
+
+        _services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(
+                toConfigure: client,
+                jsonWebKey: The.JsonWebKey));
+
+        var request = _mockHttp.When(The.TokenEndpoint.ToString())
+            .Respond(HttpStatusCode.BadRequest,
+                [new KeyValuePair<string, string>("DPoP-Nonce", "some_nonce")],
+                "application/json",
+                JsonSerializer.Serialize(new { error = "use_dpop_nonce" }));
+
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var result = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+
+        result.Succeeded.ShouldBeFalse();
+        result.FailedResult.ShouldBe(new FailedResult("use_dpop_nonce", "unknown")
+        {
+            StatusCode = HttpStatusCode.BadRequest,
+            Kind = TokenFailureKind.ErrorResponse,
+            OAuthError = "use_dpop_nonce"
+        });
+        _mockHttp.GetMatchCount(request).ShouldBe(2);
     }
 
     [Fact]
@@ -956,6 +1043,175 @@ public class ClientTokenManagementTests
             "Client assertion must be regenerated on DPoP nonce retry, not reused");
     }
 
+    [Fact]
+    public async Task Concurrent_callers_sharing_a_failed_token_request_should_get_the_same_failure()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tokenRequest = _mockHttp.When(The.TokenEndpoint.ToString()).Respond(async _ =>
+        {
+            started.TrySetResult();
+            await gate.Task.WaitAsync(_ct);
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        var joiningCache = new JoiningHybridCache();
+        _services.AddKeyedSingleton<HybridCache>(ServiceProviderKeys.ClientCredentialsTokenCache, joiningCache);
+        _services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var first = sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+        await started.Task.WaitAsync(_ct);
+        var second = sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct);
+        await joiningCache.SecondCallerJoined.WaitAsync(_ct);
+        gate.SetResult();
+
+        var expected = new FailedResult("Service Unavailable", "unknown")
+        {
+            StatusCode = HttpStatusCode.ServiceUnavailable,
+            Kind = TokenFailureKind.ErrorResponse
+        };
+        (await first).FailedResult.ShouldBe(expected);
+        (await second).FailedResult.ShouldBe(expected);
+        _mockHttp.GetMatchCount(tokenRequest).ShouldBe(1);
+    }
+
+    public static TheoryData<string, Func<HttpResponseMessage>, FailedResult> TokenEndpointFailures => new()
+    {
+        {
+            "connection refused",
+            () => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"),
+            new FailedResult("Connection refused", "unknown") { Kind = TokenFailureKind.NoResponse }
+        },
+        {
+            "empty 503",
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            new FailedResult("Service Unavailable", "unknown")
+            {
+                StatusCode = HttpStatusCode.ServiceUnavailable,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "empty 599",
+            () => new HttpResponseMessage((HttpStatusCode)599),
+            new FailedResult("Failed to acquire access token", "unknown")
+            {
+                StatusCode = (HttpStatusCode)599,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "empty 429",
+            () => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+            new FailedResult("Too Many Requests", "unknown")
+            {
+                StatusCode = HttpStatusCode.TooManyRequests,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "401 invalid_client with description",
+            () => Response(HttpStatusCode.Unauthorized, "application/json",
+                JsonSerializer.Serialize(new { error = "invalid_client", error_description = "bad secret" })),
+            new FailedResult("Unauthorized", "bad secret")
+            {
+                StatusCode = HttpStatusCode.Unauthorized,
+                Kind = TokenFailureKind.ErrorResponse,
+                OAuthError = "invalid_client",
+                OAuthErrorDescription = "bad secret"
+            }
+        },
+        {
+            "400 invalid_client",
+            () => Response(HttpStatusCode.BadRequest, "application/json", JsonSerializer.Serialize(new { error = "invalid_client" })),
+            new FailedResult("invalid_client", "unknown")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse,
+                OAuthError = "invalid_client"
+            }
+        },
+        {
+            "200 html",
+            () => Response(HttpStatusCode.OK, "text/html", "<html>"),
+            new FailedResult("'<' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.", "unknown")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "400 json array",
+            () => Response(HttpStatusCode.BadRequest, "application/json", "[]"),
+            new FailedResult("Token endpoint returned a JSON body that is not an object", "unknown")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "400 non-JSON",
+            () => Response(HttpStatusCode.BadRequest, "text/plain", "not an oauth error"),
+            new FailedResult("'not an oauth error' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 1.", "unknown")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "200 json string",
+            () => Response(HttpStatusCode.OK, "application/json", "\"oops\""),
+            new FailedResult("Token endpoint returned a JSON body that is not an object", "unknown")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "400 numeric error",
+            () => Response(HttpStatusCode.BadRequest, "application/json", JsonSerializer.Serialize(new { error = 42 })),
+            new FailedResult("42", "unknown")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "302 redirect",
+            () =>
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://elsewhere/token");
+                return redirect;
+            },
+            new FailedResult("Found", "unknown")
+            {
+                StatusCode = HttpStatusCode.Found,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "200 with OAuth error",
+            () => Response(HttpStatusCode.OK, "application/json",
+                JsonSerializer.Serialize(new { error = "invalid_client", error_description = "bad secret" })),
+            new FailedResult("invalid_client", "bad secret")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse,
+                OAuthError = "invalid_client",
+                OAuthErrorDescription = "bad secret"
+            }
+        },
+    };
+
+    private static HttpResponseMessage Response(HttpStatusCode status, string mediaType, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) };
+
     // A client assertion service that returns a new assertion value on each call,
     // useful for proving that assertions are (or are not) being refreshed.
     private class CountingClientAssertionService(string name, Func<string> valueFactory) : IClientAssertionService
@@ -985,5 +1241,35 @@ public class ClientTokenManagementTests
             TokenRequestParameters? parameters = null,
             CancellationToken ct = default) =>
             Task.FromResult<TokenResult<ClientCredentialsToken>>(token);
+    }
+
+    private sealed class JoiningHybridCache : HybridCache
+    {
+        private readonly HybridCache _inner = new ServiceCollection().AddHybridCache().Services
+            .BuildServiceProvider().GetRequiredService<HybridCache>();
+        private readonly TaskCompletionSource _secondCallerJoined = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _calls;
+
+        public Task SecondCallerJoined => _secondCallerJoined.Task;
+
+        public override ValueTask<T> GetOrCreateAsync<TState, T>(string key, TState state, Func<TState, CancellationToken, ValueTask<T>> factory, HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null, CancellationToken cancellationToken = default)
+        {
+            var result = _inner.GetOrCreateAsync(key, state, factory, options, tags, cancellationToken);
+            if (Interlocked.Increment(ref _calls) == 2)
+            {
+                _secondCallerJoined.TrySetResult();
+            }
+
+            return result;
+        }
+
+        public override ValueTask SetAsync<T>(string key, T value, HybridCacheEntryOptions? options = null, IEnumerable<string>? tags = null, CancellationToken cancellationToken = default) =>
+            _inner.SetAsync(key, value, options, tags, cancellationToken);
+
+        public override ValueTask RemoveAsync(string key, CancellationToken cancellationToken = default) =>
+            _inner.RemoveAsync(key, cancellationToken);
+
+        public override ValueTask RemoveByTagAsync(string tag, CancellationToken cancellationToken = default) =>
+            _inner.RemoveByTagAsync(tag, cancellationToken);
     }
 }

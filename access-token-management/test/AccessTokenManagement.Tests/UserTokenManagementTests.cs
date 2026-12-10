@@ -1,16 +1,22 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using Duende.AccessTokenManagement.Framework;
 using Duende.AccessTokenManagement.OpenIdConnect;
 using Duende.IdentityModel;
 using Duende.IdentityModel.Client;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using RichardSzalay.MockHttp;
 using OidcConstants = Duende.IdentityModel.OidcConstants;
 
@@ -27,7 +33,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
         var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_error"), _ct);
         var token = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
 
-        token!.Error.ShouldNotBeNull();
+        token.ShouldBe(new FailedResult("No active user") { Kind = TokenFailureKind.NotRequested });
     }
 
     [Fact]
@@ -893,5 +899,415 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
         var token = await response.Content.ReadFromJsonAsync<UserTokenModel>(_ct);
         token.ShouldNotBeNull();
         token.AccessToken.ShouldBe("refreshed_access_token");
+    }
+
+    [Theory]
+    [MemberData(nameof(RefreshEndpointFailures))]
+    public async Task Failed_refresh_request_should_carry_status_kind_and_oauth_error(string behaviour, Func<HttpResponseMessage> respond, FailedResult expected)
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            token_type = "tokentype",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        var refreshRequest = mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "refresh_token")
+            .Respond(_ => respond());
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_error"), _ct);
+        var failure = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
+
+        failure.ShouldBe(expected);
+        mockHttp.GetMatchCount(refreshRequest).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Session_without_tokens_should_fail_as_not_requested()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+        var tokenRequest = mockHttp.When("/connect/token").Respond(HttpStatusCode.OK);
+
+        await InitializeAsync();
+        await AppHost.IssueSessionCookieAsync(new AuthenticationProperties(), new Claim("sub", "alice"));
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_error"), _ct);
+        var failure = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
+
+        failure.ShouldBe(new FailedResult("No tokens in properties") { Kind = TokenFailureKind.NotRequested });
+        mockHttp.GetMatchCount(tokenRequest).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Session_with_only_an_id_token_should_fail_as_not_requested()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+        var tokenRequest = mockHttp.When("/connect/token").Respond(HttpStatusCode.OK);
+
+        await InitializeAsync();
+        var props = new AuthenticationProperties();
+        props.StoreTokens([new AuthenticationToken { Name = "id_token", Value = "id" }]);
+        await AppHost.IssueSessionCookieAsync(props, new Claim("sub", "alice"));
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_error"), _ct);
+        var failure = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
+
+        failure.ShouldBe(new FailedResult("No AccessToken or RefreshToken present in properties") { Kind = TokenFailureKind.NotRequested });
+        mockHttp.GetMatchCount(tokenRequest).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Unauthenticatable_sign_in_scheme_should_fail_as_not_requested()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+        var tokenRequest = mockHttp.When("/connect/token").Respond(HttpStatusCode.OK);
+
+        AppHost.OnConfigureServices += services => services.AddAuthentication().AddCookie("other");
+        AppHost.OnConfigure += app => app.UseEndpoints(endpoints =>
+            endpoints.MapGet("/other_scheme_token_error", async context =>
+            {
+                var result = await context.GetUserAccessTokenAsync(new UserTokenRequestParameters
+                {
+                    SignInScheme = Scheme.Parse("other")
+                });
+                await context.Response.WriteAsJsonAsync(result.FailedResult);
+            }));
+
+        await InitializeAsync();
+        await AppHost.IssueSessionCookieAsync(new Claim("sub", "alice"));
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/other_scheme_token_error"), _ct);
+        var failure = await response.Content.ReadFromJsonAsync<FailedResult>(_ct);
+
+        failure.ShouldBe(new FailedResult("Cannot authenticate scheme") { Kind = TokenFailureKind.NotRequested });
+        mockHttp.GetMatchCount(tokenRequest).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Metadata_not_found_at_refresh_should_throw_with_the_status_on_an_inner_http_request_exception()
+    {
+        var metadataHttp = new MockHttpMessageHandler();
+        metadataHttp.When("*").Respond(HttpStatusCode.NotFound);
+
+        var outer = await GetTokenWithFailingMetadataAsync(metadataHttp);
+
+        outer.ShouldBeOfType<InvalidOperationException>();
+        var inner = outer.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var configurationException = inner.InnerException.ShouldBeOfType<InvalidOperationException>();
+        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {configurationException.Message}");
+        var transport = configurationException.InnerException.ShouldBeOfType<IOException>();
+        transport.Data[HttpDocumentRetriever.StatusCode].ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Metadata_connection_refused_at_refresh_should_throw_without_a_status_and_with_the_transport_exception_in_the_chain()
+    {
+        var refused = new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused");
+        var metadataHttp = new MockHttpMessageHandler();
+        metadataHttp.When("*").Throw(refused);
+
+        var outer = await GetTokenWithFailingMetadataAsync(metadataHttp);
+
+        outer.ShouldBeOfType<InvalidOperationException>();
+        var inner = outer.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBeNull();
+        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {inner.InnerException!.Message}");
+        inner.InnerException.InnerException!.InnerException.ShouldBeSameAs(refused);
+    }
+
+    [Fact]
+    public async Task Concurrent_refreshes_sharing_a_failed_request_should_get_the_same_failure()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            token_type = "tokentype",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondCallerJoined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refreshRequest = mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "refresh_token")
+            .Respond(async _ =>
+            {
+                started.TrySetResult();
+                await gate.Task.WaitAsync(_ct);
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            });
+
+        AppHost.OnConfigureServices += services =>
+        {
+            var registered = services.Single(d => d.ServiceType == typeof(IUserTokenRequestConcurrencyControl));
+            services.Remove(registered);
+            services.AddSingleton<IUserTokenRequestConcurrencyControl>(provider =>
+                new JoiningConcurrencyControl(
+                    (IUserTokenRequestConcurrencyControl)ActivatorUtilities.GetServiceOrCreateInstance(provider, registered.ImplementationType!),
+                    secondCallerJoined));
+        };
+
+        (TokenResult<UserToken> First, TokenResult<UserToken> Second)? results = null;
+        AppHost.OnConfigure += app => app.UseEndpoints(endpoints =>
+            endpoints.MapGet("/concurrent_user_tokens", async context =>
+            {
+                var first = context.GetUserAccessTokenAsync(ct: _ct);
+                await started.Task.WaitAsync(_ct);
+                var second = context.GetUserAccessTokenAsync(ct: _ct);
+                await secondCallerJoined.Task.WaitAsync(_ct);
+                gate.SetResult();
+                results = (await first, await second);
+            }));
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/concurrent_user_tokens"), _ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var expected = new FailedResult("Service Unavailable")
+        {
+            StatusCode = HttpStatusCode.ServiceUnavailable,
+            Kind = TokenFailureKind.ErrorResponse
+        };
+        var (first, second) = results.ShouldNotBeNull();
+        first.FailedResult.ShouldBe(expected);
+        second.FailedResult.ShouldBe(expected);
+        mockHttp.GetMatchCount(refreshRequest).ShouldBe(1);
+    }
+
+    public static TheoryData<string, Func<HttpResponseMessage>, FailedResult> RefreshEndpointFailures => new()
+    {
+        {
+            "connection refused",
+            () => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"),
+            new FailedResult("Connection refused") { Kind = TokenFailureKind.NoResponse }
+        },
+        {
+            "empty 503",
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            new FailedResult("Service Unavailable")
+            {
+                StatusCode = HttpStatusCode.ServiceUnavailable,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "empty 599",
+            () => new HttpResponseMessage((HttpStatusCode)599),
+            new FailedResult("Failed to acquire access token")
+            {
+                StatusCode = (HttpStatusCode)599,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "empty 429",
+            () => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+            new FailedResult("Too Many Requests")
+            {
+                StatusCode = HttpStatusCode.TooManyRequests,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "401 invalid_grant with description",
+            () => Response(HttpStatusCode.Unauthorized, "application/json",
+                JsonSerializer.Serialize(new { error = "invalid_grant", error_description = "expired" })),
+            new FailedResult("Unauthorized", "expired")
+            {
+                StatusCode = HttpStatusCode.Unauthorized,
+                Kind = TokenFailureKind.ErrorResponse,
+                OAuthError = "invalid_grant",
+                OAuthErrorDescription = "expired"
+            }
+        },
+        {
+            "400 invalid_grant",
+            () => Response(HttpStatusCode.BadRequest, "application/json", JsonSerializer.Serialize(new { error = "invalid_grant" })),
+            new FailedResult("invalid_grant")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse,
+                OAuthError = "invalid_grant"
+            }
+        },
+        {
+            "200 html",
+            () => Response(HttpStatusCode.OK, "text/html", "<html>"),
+            new FailedResult("'<' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "400 json array",
+            () => Response(HttpStatusCode.BadRequest, "application/json", "[]"),
+            new FailedResult("Token endpoint returned a JSON body that is not an object")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "400 non-JSON",
+            () => Response(HttpStatusCode.BadRequest, "text/plain", "not an oauth error"),
+            new FailedResult("'not an oauth error' is an invalid JSON literal. Expected the literal 'null'. LineNumber: 0 | BytePositionInLine: 1.")
+            {
+                StatusCode = HttpStatusCode.BadRequest,
+                Kind = TokenFailureKind.ErrorResponse
+            }
+        },
+        {
+            "200 json string",
+            () => Response(HttpStatusCode.OK, "application/json", "\"oops\""),
+            new FailedResult("Token endpoint returned a JSON body that is not an object")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "302 redirect",
+            () =>
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://elsewhere/token");
+                return redirect;
+            },
+            new FailedResult("Found")
+            {
+                StatusCode = HttpStatusCode.Found,
+                Kind = TokenFailureKind.InvalidResponse
+            }
+        },
+        {
+            "200 with OAuth error",
+            () => Response(HttpStatusCode.OK, "application/json",
+                JsonSerializer.Serialize(new { error = "invalid_grant", error_description = "expired" })),
+            new FailedResult("invalid_grant", "expired")
+            {
+                StatusCode = HttpStatusCode.OK,
+                Kind = TokenFailureKind.InvalidResponse,
+                OAuthError = "invalid_grant",
+                OAuthErrorDescription = "expired"
+            }
+        },
+    };
+
+    private static HttpResponseMessage Response(HttpStatusCode status, string mediaType, string body) =>
+        new(status) { Content = new StringContent(body, Encoding.UTF8, mediaType) };
+
+    private async Task<Exception> GetTokenWithFailingMetadataAsync(MockHttpMessageHandler metadataHttp)
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            token_type = "tokentype",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        var configurationManager = new SwitchableConfigurationManager();
+        AppHost.OnConfigureServices += services =>
+            services.PostConfigure<OpenIdConnectOptions>("oidc", options =>
+            {
+                configurationManager.Real = options.ConfigurationManager!;
+                configurationManager.CreateFresh = () => new ConfigurationManager<OpenIdConnectConfiguration>(
+                    options.MetadataAddress,
+                    new OpenIdConnectConfigurationRetriever(),
+                    new HttpDocumentRetriever(new HttpClient(metadataHttp)) { RequireHttps = false });
+                options.ConfigurationManager = configurationManager;
+            });
+
+        Exception? thrown = null;
+        AppHost.OnConfigure += app => app.UseEndpoints(endpoints =>
+            endpoints.MapGet("/user_token_throws", async context =>
+            {
+                try
+                {
+                    await context.GetUserAccessTokenAsync(ct: _ct);
+                }
+                catch (Exception e)
+                {
+                    thrown = e;
+                }
+            }));
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+        configurationManager.FailFreshFetches = true;
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token_throws"), _ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        return thrown.ShouldNotBeNull();
+    }
+
+    private sealed class SwitchableConfigurationManager : IConfigurationManager<OpenIdConnectConfiguration>
+    {
+        public IConfigurationManager<OpenIdConnectConfiguration>? Real { get; set; }
+        public Func<IConfigurationManager<OpenIdConnectConfiguration>>? CreateFresh { get; set; }
+        public bool FailFreshFetches { get; set; }
+
+        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(CancellationToken cancel) =>
+            FailFreshFetches
+                ? CreateFresh!().GetConfigurationAsync(cancel)
+                : Real!.GetConfigurationAsync(cancel);
+
+        public void RequestRefresh() => Real!.RequestRefresh();
+    }
+
+    private sealed class JoiningConcurrencyControl(IUserTokenRequestConcurrencyControl inner, TaskCompletionSource secondCallerJoined)
+        : IUserTokenRequestConcurrencyControl
+    {
+        private int _calls;
+
+        public Task<TokenResult<UserToken>> ExecuteWithConcurrencyControlAsync(UserRefreshToken key, Func<Task<TokenResult<UserToken>>> tokenRetriever, CancellationToken ct = default) =>
+            SignalAsync(inner.ExecuteWithConcurrencyControlAsync(key, tokenRetriever, ct));
+
+        public Task<TokenResult<UserToken>> ExecuteWithConcurrencyControlAsync(UserRefreshToken key, UserTokenRequestParameters parameters, Func<Task<TokenResult<UserToken>>> tokenRetriever, CancellationToken ct = default) =>
+            SignalAsync(inner.ExecuteWithConcurrencyControlAsync(key, parameters, tokenRetriever, ct));
+
+        private async Task<TokenResult<UserToken>> SignalAsync(Task<TokenResult<UserToken>> joined)
+        {
+            if (Interlocked.Increment(ref _calls) == 2 && !joined.IsCompleted)
+            {
+                secondCallerJoined.TrySetResult();
+            }
+
+            return await joined;
+        }
     }
 }

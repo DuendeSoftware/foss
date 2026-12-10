@@ -39,7 +39,9 @@ internal sealed class PostConfigureClientCredentialsClient(IHttpClientFactory ht
                 _ => $"Error retrieving discovery document from {options.Authority}: {disco.Error}"
             };
 
-            throw new InvalidOperationException(message, disco.Exception);
+            throw new InvalidOperationException(
+                message,
+                new HttpRequestException(disco.Error, disco.Exception, disco.HttpResponse?.StatusCode));
         }
 
         if (string.IsNullOrWhiteSpace(disco.TokenEndpoint))
