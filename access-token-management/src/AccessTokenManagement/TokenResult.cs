@@ -31,9 +31,9 @@ public abstract record TokenResult
 
 /// <summary>
 /// Represents the result of a token request. It can either be a token or a failure.
-/// Note, only protocol failures are expressed as failures. Not all possible exceptions
-/// are caught and translated to a failure. For example, if the token endpoint is not reachable,
-/// or if you've misconfigured the library, you may still get an exception. 
+/// Failures to reach the token endpoint and error responses are returned as a <see cref="FailedResult"/>
+/// (see its <see cref="FailedResult.Kind"/> and <see cref="FailedResult.StatusCode"/>).
+/// Timeouts and cancellation throw, and so does misconfiguration of the library.
 /// </summary>
 /// <typeparam name="T">The token type.</typeparam>
 public sealed record TokenResult<T> : TokenResult

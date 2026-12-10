@@ -61,7 +61,7 @@ internal class StoreTokensInAuthenticationProperties(
         {
             logger.FailedToGetUserTokenDueToMissingTokensInCookie(LogLevel.Information);
 
-            return new FailedResult("No tokens in properties");
+            return new FailedResult("No tokens in properties") { Kind = TokenFailureKind.NotRequested };
         }
 
         var names = GetTokenNamesWithoutScheme(parameters);
@@ -84,7 +84,7 @@ internal class StoreTokensInAuthenticationProperties(
 
         if (accessTokenValue == null && refreshTokenValue == null)
         {
-            return new FailedResult("No AccessToken or RefreshToken present in properties");
+            return new FailedResult("No AccessToken or RefreshToken present in properties") { Kind = TokenFailureKind.NotRequested };
         }
 
         var managementOptions = tokenManagementOptionsMonitor.CurrentValue;

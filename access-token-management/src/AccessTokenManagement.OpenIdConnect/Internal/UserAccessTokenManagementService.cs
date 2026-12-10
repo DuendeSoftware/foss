@@ -37,7 +37,7 @@ internal class UserAccessAccessTokenManager(
         if (user.Identity is not { IsAuthenticated: true })
         {
             logger.CannotRetrieveAccessTokenDueToNoActiveUser(LogLevel.Information);
-            return TokenResult.Failure("No active user");
+            return new FailedResult("No active user") { Kind = TokenFailureKind.NotRequested };
         }
 
         var userName = user.FindFirst(JwtClaimTypes.Name)?.Value ??
@@ -97,7 +97,7 @@ internal class UserAccessAccessTokenManager(
             // No refresh will be done. 
             if (requestedToken.TokenForSpecifiedParameters == null)
             {
-                return TokenResult.Failure("No access token was found nor a refresh token.");
+                return new FailedResult("No access token was found nor a refresh token.") { Kind = TokenFailureKind.NotRequested };
             }
 
             logger.ReturningCurrentTokenForUser(LogLevel.Trace, userName);

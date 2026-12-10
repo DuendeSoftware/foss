@@ -42,6 +42,7 @@ Duende.AccessTokenManagement.Scheme
 Duende.AccessTokenManagement.Scope
 Duende.AccessTokenManagement.ServiceCollectionExtensions
 Duende.AccessTokenManagement.ServiceProviderKeys
+Duende.AccessTokenManagement.TokenFailureKind
 Duende.AccessTokenManagement.TokenRequestParameters
 Duende.AccessTokenManagement.TokenResult
 Duende.AccessTokenManagement.TokenResult`1

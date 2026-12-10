@@ -207,6 +207,8 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldStartWith($"Policy error while contacting the discovery endpoint {Authority}:");
         exception.Message.ShouldContain(error);
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.OK);
         _mockHttp.GetMatchCount(_mockHttp.Fallback).ShouldBe(0);
         _mockHttp.VerifyNoOutstandingExpectation();
     }
@@ -257,6 +259,8 @@ public class ClientCredentialsDiscoveryTests
             // Assert
 
             exception.Message.ShouldBe($"Policy error while contacting the discovery endpoint {Authority}: Keyset is missing");
+            var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+            inner.StatusCode.ShouldBe(HttpStatusCode.OK);
             _mockHttp.GetMatchCount(tokenRequest).ShouldBe(0);
         }
         else
@@ -596,6 +600,8 @@ public class ClientCredentialsDiscoveryTests
         // Assert
 
         exception.Message.ShouldStartWith(messagePrefix);
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(statusCode);
         _mockHttp.VerifyNoOutstandingExpectation();
     }
 
@@ -657,6 +663,8 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldStartWith($"Discovery endpoint {Authority} is unavailable:");
         exception.Message.ShouldContain("Internal Server Error");
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
         _mockHttp.VerifyNoOutstandingExpectation();
     }
 
@@ -735,6 +743,8 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldStartWith($"Discovery endpoint {Authority} is unavailable:");
         exception.Message.ShouldContain(JwksAddress);
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         _mockHttp.GetMatchCount(jwksRequest).ShouldBe(1);
         _mockHttp.VerifyNoOutstandingExpectation();
     }
@@ -797,6 +807,8 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldStartWith($"Error parsing discovery document from {address}:");
         exception.Message.ShouldContain("HTTPS required");
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBeNull();
         _mockHttp.GetMatchCount(metadataRequest).ShouldBe(0);
         _mockHttp.GetMatchCount(_mockHttp.Fallback).ShouldBe(0);
     }
@@ -853,6 +865,8 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldContain(error);
         exception.Message.ShouldContain(tokenEndpoint);
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]
@@ -873,7 +887,9 @@ public class ClientCredentialsDiscoveryTests
 
         exception.Message.ShouldContain(Authority);
         exception.Message.ShouldNotContain("No token endpoint found");
-        exception.InnerException.ShouldBeAssignableTo<JsonException>();
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBe(HttpStatusCode.OK);
+        inner.InnerException.ShouldBeAssignableTo<JsonException>();
     }
 
     [Fact]
@@ -894,7 +910,9 @@ public class ClientCredentialsDiscoveryTests
         // Assert
 
         exception.Message.ShouldStartWith($"Error parsing discovery document from {Authority}:");
-        exception.InnerException.ShouldBeSameAs(failure);
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBeNull();
+        inner.InnerException.ShouldBeSameAs(failure);
         _mockHttp.VerifyNoOutstandingExpectation();
     }
 
@@ -918,6 +936,8 @@ public class ClientCredentialsDiscoveryTests
         // Assert
 
         exception.Message.ShouldStartWith($"Error parsing discovery document from {Authority}:");
+        var inner = exception.InnerException.ShouldBeOfType<HttpRequestException>();
+        inner.StatusCode.ShouldBeNull();
     }
 
     [Theory]

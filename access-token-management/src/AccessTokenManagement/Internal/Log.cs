@@ -149,8 +149,8 @@ internal static partial class Log
     public static partial void ReturningCurrentTokenForUser(this ILogger logger, LogLevel logLevel, string user);
 
     [LoggerMessage(
-        Message = $"Error refreshing access token. Error = {{{OTelParameters.Error}}}, Description: {{{OTelParameters.ErrorDescription}}}")]
-    public static partial void FailedToRefreshAccessToken(this ILogger logger, LogLevel logLevel, string? error, string? errorDescription);
+        Message = $"Error refreshing access token. StatusCode = {{{OTelParameters.StatusCode}}}, Error = {{{OTelParameters.Error}}}, OAuthError = {{{OTelParameters.OAuthError}}}, Description: {{{OTelParameters.ErrorDescription}}}")]
+    public static partial void FailedToRefreshAccessToken(this ILogger logger, LogLevel logLevel, HttpStatusCode? statusCode, string? error, string? oAuthError, string? errorDescription);
 
     [LoggerMessage(
         Message = $"Access Token of type {{{OTelParameters.TokenType}}} refreshed with expiration: {{{OTelParameters.Expiration}}}")]
@@ -175,8 +175,8 @@ internal static partial class Log
 
 
     [LoggerMessage(
-        Message = $"Error requesting access token for client {{{OTelParameters.ClientName}}}. Error = {{{OTelParameters.Error}}}, Description: {{{OTelParameters.ErrorDescription}}}")]
-    public static partial void FailedToRequestAccessTokenForClient(this ILogger logger, LogLevel logLevel, ClientCredentialsClientName clientName, string? error, string? errorDescription);
+        Message = $"Error requesting access token for client {{{OTelParameters.ClientName}}}. StatusCode = {{{OTelParameters.StatusCode}}}, Error = {{{OTelParameters.Error}}}, OAuthError = {{{OTelParameters.OAuthError}}}, Description: {{{OTelParameters.ErrorDescription}}}")]
+    public static partial void FailedToRequestAccessTokenForClient(this ILogger logger, LogLevel logLevel, ClientCredentialsClientName clientName, HttpStatusCode? statusCode, string? error, string? oAuthError, string? errorDescription);
 
     [LoggerMessage(
         Message = $"Error trying to set token in cache for client {{{OTelParameters.ClientName}}}")]

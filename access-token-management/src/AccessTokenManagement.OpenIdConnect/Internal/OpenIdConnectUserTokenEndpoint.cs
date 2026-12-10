@@ -111,7 +111,8 @@ internal class OpenIdConnectUserTokenEndpoint(
         var response = await oidc.HttpClient!.RequestRefreshTokenAsync(request, ct).ConfigureAwait(false);
 
         // See if there was a dPoP nonce error and if we can retry
-        if (response.IsError
+        if (!ProtocolResponseFailure.HasNonObjectBody(response)
+            && response.IsError
             && (DPoPErrors.IsDPoPError(response.Error))
             && dPoPJsonWebKey != null
             && response.DPoPNonce != null)
@@ -154,11 +155,22 @@ internal class OpenIdConnectUserTokenEndpoint(
             }
         }
 
+        if (ProtocolResponseFailure.HasNonObjectBody(response))
+        {
+            var invalidBody = response.ToNonObjectBodyFailure(null);
+            logger.FailedToRefreshAccessToken(LogLevel.Warning, invalidBody.StatusCode, invalidBody.Error, null, null);
+            metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.User, invalidBody.Error);
+            return invalidBody;
+        }
+
         if (response.IsError)
         {
-            logger.FailedToRefreshAccessToken(LogLevel.Warning, response.Error, response.ErrorDescription);
+            var failure = response.ToFailedResult(
+                response.Error ?? "Failed to acquire access token",
+                response.ErrorDescription);
+            logger.FailedToRefreshAccessToken(LogLevel.Warning, failure.StatusCode, response.Error, failure.OAuthError, response.ErrorDescription);
             metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.User, response.Error);
-            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription);
+            return failure;
         }
 
         metrics.TokenRetrieved(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.User);
