@@ -61,11 +61,11 @@ public sealed class AuthorityUrlValidationStrategy : IAuthorityValidationStrateg
             var expectedString = authorityUrl.ToString();
             var testString = endpointUrl.ToString();
 
-            if (testString.StartsWith(expectedString, StringComparison.Ordinal))
+            if (EndpointBaseAddress.StartsWithBaseAddress(testString, expectedString, StringComparison.Ordinal) &&
+                EndpointBaseAddress.IsPathWithinBaseAddress(endpointUrl, authorityUrl, StringComparison.Ordinal))
             {
                 return AuthorityValidationResult.SuccessResult;
             }
-
         }
 
         var expectedBaseAddresses = string.Join(",", allowedAuthorities);
