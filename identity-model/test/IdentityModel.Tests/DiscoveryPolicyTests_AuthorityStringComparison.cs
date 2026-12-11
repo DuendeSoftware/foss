@@ -398,4 +398,16 @@ public class DiscoveryPolicyTests_AuthorityStringComparison : DiscoveryPolicyTes
         disco.ErrorType.ShouldBe(ResponseErrorType.PolicyViolation);
         disco.Error.ShouldStartWith("Endpoint does not use HTTPS");
     }
+
+    [Theory]
+    [InlineData("https://authority/tenant1")]
+    [InlineData("https://authority/tenant1/connect/token")]
+    public void When_comparison_is_culture_sensitive_and_authority_has_an_ignorable_character_then_endpoint_validation_does_not_throw(string endpoint)
+    {
+        var strategy = new StringComparisonAuthorityValidationStrategy(StringComparison.InvariantCulture);
+
+        var result = strategy.IsEndpointValid(endpoint, ["https://authority/tenant\u00AD1"]);
+
+        result.Success.ShouldBeTrue(result.ErrorMessage);
+    }
 }
