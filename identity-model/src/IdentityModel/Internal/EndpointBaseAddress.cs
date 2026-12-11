@@ -1,11 +1,14 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Text.RegularExpressions;
+
 namespace Duende.IdentityModel.Internal;
 
 internal static class EndpointBaseAddress
 {
     private static readonly char[] PathSeparators = ['/', '\\'];
+    private static readonly Regex EncodedSequence = new("%[0-9A-Fa-f]{2}", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// Checks that <paramref name="endpoint"/> starts with <paramref name="baseAddress"/> and that the match ends
@@ -68,46 +71,63 @@ internal static class EndpointBaseAddress
 
     private static List<string>? GetResolvedSegments(Uri uri)
     {
-        var segments = new List<string>();
+        // A server may decode percent-encoded characters before it resolves dot segments, so resolve them on
+        // the decoded value, and treat encoded slashes and backslashes as separators.
+        var pieces = uri.AbsolutePath
+            .Split('/')
+            .SelectMany(rawSegment => Uri.UnescapeDataString(rawSegment).Split(PathSeparators))
+            .ToList();
 
-        foreach (var rawSegment in uri.AbsolutePath.Split('/'))
+        var segments = new List<string>();
+        var hasEmptySegment = false;
+
+        for (var i = 0; i < pieces.Count; i++)
         {
-            // A server may decode percent-encoded characters before it resolves dot segments, so resolve them on
-            // the decoded value, and treat encoded slashes and backslashes as separators.
-            foreach (var segment in Uri.UnescapeDataString(rawSegment).Split(PathSeparators))
+            var segment = pieces[i];
+
+            if (segment.Length == 0)
             {
-                if (IsAmbiguous(segment))
+                hasEmptySegment |= i != 0;
+                continue;
+            }
+
+            if (IsAmbiguous(segment))
+            {
+                return null;
+            }
+
+            if (segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                // Servers differ on whether an empty segment counts when they resolve a following "..".
+                if (hasEmptySegment)
                 {
                     return null;
                 }
 
-                if (segment.Length == 0 || segment == ".")
+                if (segments.Count > 0)
                 {
-                    continue;
+                    segments.RemoveAt(segments.Count - 1);
                 }
 
-                if (segment == "..")
-                {
-                    if (segments.Count > 0)
-                    {
-                        segments.RemoveAt(segments.Count - 1);
-                    }
-
-                    continue;
-                }
-
-                segments.Add(segment);
+                continue;
             }
+
+            segments.Add(segment);
         }
 
         return segments;
     }
 
-    // A segment that is still percent-encoded after one decode may be decoded again by a server, and some servers
-    // remove parameters after a semicolon before they resolve dot segments.
+    // A segment that still has a percent-encoded sequence after one decode may be decoded again by a server, and
+    // some servers remove parameters after a semicolon before they resolve dot segments.
     private static bool IsAmbiguous(string segment)
     {
-        if (segment.Contains('%'))
+        if (EncodedSequence.IsMatch(segment))
         {
             return true;
         }
