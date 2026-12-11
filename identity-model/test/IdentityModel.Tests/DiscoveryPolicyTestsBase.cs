@@ -96,6 +96,15 @@ public abstract class DiscoveryPolicyTestsBase
     [InlineData("https://authority/tenant1/%252e%252e/tenant2")]
     [InlineData("https://authority/tenant1/..;x/tenant2")]
     [InlineData("https://authority/tenant1/.;x/../../tenant2")]
+    [InlineData("https://authority/tenant1/..%2ftenant2/../connect")]
+    [InlineData("https://authority/tenant1/;x/..%2ftenant2")]
+    [InlineData("https://authority/tenant1/sub/../other")]
+    [InlineData("https://authority/tenant1/./sub")]
+    [InlineData("https://authority/tenant1/%2e/sub")]
+    [InlineData("https://authority/tenant1/sub%2fother")]
+    [InlineData("https://authority/tenant1/..;x")]
+    [InlineData("https://authority/tenant1//../tenant2")]
+    [InlineData("https://authority/tenant1@other.example/tenant1")]
     public async Task When_authority_has_a_path_and_endpoint_is_outside_that_path_then_policy_error(string endpointBase)
     {
         var disco = await GetDiscoveryDocumentAsync("https://authority/tenant1", endpointBase);
@@ -108,7 +117,6 @@ public abstract class DiscoveryPolicyTestsBase
     [Theory]
     [InlineData("https://authority/tenant1")]
     [InlineData("https://authority/tenant1/sub")]
-    [InlineData("https://authority/tenant1/sub/../other")]
     [InlineData("https://authority/tenant1/tenant1-other")]
     [InlineData("https://authority/tenant1/sub;x")]
     [InlineData("https://authority/tenant1/sub%20name")]
@@ -160,6 +168,7 @@ public abstract class DiscoveryPolicyTestsBase
     [InlineData("https://authority/org/tenant1/%2f..%2f..%2forg/tenant1")]
     [InlineData("https://authority/org/tenant1//..%2f..%2forg/tenant1")]
     [InlineData("https://authority/org/tenant1/%5c..%5c..%5corg/tenant1")]
+    [InlineData("https://authority/org/tenant1/sub/../other")]
     public async Task When_authority_has_a_path_with_several_segments_and_endpoint_is_outside_that_path_then_policy_error(string endpointBase)
     {
         var disco = await GetDiscoveryDocumentAsync("https://authority/org/tenant1", endpointBase);
@@ -172,7 +181,6 @@ public abstract class DiscoveryPolicyTestsBase
     [Theory]
     [InlineData("https://authority/org/tenant1")]
     [InlineData("https://authority/org/tenant1/sub")]
-    [InlineData("https://authority/org/tenant1/sub/../other")]
     public async Task When_authority_has_a_path_with_several_segments_and_endpoint_is_within_that_path_then_endpoint_is_accepted(string endpointBase)
     {
         var disco = await GetDiscoveryDocumentAsync("https://authority/org/tenant1", endpointBase);
