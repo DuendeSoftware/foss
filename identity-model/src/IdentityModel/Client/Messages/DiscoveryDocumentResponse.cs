@@ -1,6 +1,7 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Duende.IdentityModel.Internal;
 using Duende.IdentityModel.Jwk;
@@ -841,6 +842,11 @@ public class DiscoveryDocumentResponse : ProtocolResponse
             }
         }
 
+        if (!IsValidMtlsEndpointAlias(json.Value, policy, out var aliasError))
+        {
+            return aliasError;
+        }
+
         if (policy.RequireKeySet)
         {
             if (string.IsNullOrWhiteSpace(JwksUri))
@@ -850,5 +856,37 @@ public class DiscoveryDocumentResponse : ProtocolResponse
         }
 
         return string.Empty;
+    }
+
+    // mTLS endpoint aliases may be on a different host than the authority (RFC 8705, section 5),
+    // so they get the URL and HTTPS checks but not the host and base address checks.
+    private static bool IsValidMtlsEndpointAlias(JsonElement json, DiscoveryPolicy policy, [NotNullWhen(false)] out string? error)
+    {
+        error = null;
+
+        var aliases = json.TryGetValue(OidcConstants.Discovery.MtlsEndpointAliases);
+        if (aliases.ValueKind != JsonValueKind.Object)
+        {
+            return true;
+        }
+
+        foreach (var alias in aliases.EnumerateObject())
+        {
+            var endpoint = alias.Value.ToString();
+
+            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || !DiscoveryEndpoint.IsValidScheme(uri))
+            {
+                error = $"Malformed mTLS endpoint alias {alias.Name}: {endpoint}";
+                return false;
+            }
+
+            if (!DiscoveryEndpoint.IsSecureScheme(uri, policy))
+            {
+                error = $"mTLS endpoint alias {alias.Name} does not use HTTPS: {endpoint}";
+                return false;
+            }
+        }
+
+        return true;
     }
 }
