@@ -1,0 +1,240 @@
+// Copyright (c) Duende Software. All rights reserved.
+// Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
+
+using System.Collections.Concurrent;
+using System.Net;
+using Duende.IdentityModel.Client;
+using Duende.IdentityModel.OidcClient.Results;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Duende.IdentityModel.OidcClient;
+
+public class RefreshTokenDelegatingHandlerExpiryTests
+{
+    private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
+
+    // The handler refreshes once half of a one second lifetime has passed; the API rejects the token after the full second.
+    private static readonly TimeSpan WaitUntilExpired = TimeSpan.FromMilliseconds(1200);
+
+    [Fact]
+    public async Task When_api_answers_401_then_handler_refreshes_and_retries()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 0);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RevokeAllAccessTokens();
+
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task When_token_endpoint_omits_expires_in_then_handler_does_not_refresh_before_each_request()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 0);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+
+        for (var i = 0; i < 5; i++)
+        {
+            (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        idp.RefreshCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_refreshed_access_token_has_expired_then_handler_refreshes_before_sending_request()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 1);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await Task.Delay(WaitUntilExpired, _ct);
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        api.UnauthorizedCount.ShouldBe(0);
+        idp.RefreshCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task When_refreshed_access_token_has_expired_and_request_content_cannot_be_replayed_then_request_succeeds()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 1);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await Task.Delay(WaitUntilExpired, _ct);
+        var content = new StreamContent(new NonSeekableStream(new byte[] { 1, 2, 3 }));
+        var response = await client.PostAsync("http://api/", content, _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task When_concurrent_requests_find_the_access_token_expired_then_handler_refreshes_once()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 1);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await Task.Delay(WaitUntilExpired, _ct);
+        var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => client.GetAsync("http://api/", _ct)));
+
+        responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task When_access_token_from_login_has_not_reached_its_refresh_time_then_handler_sends_it_without_refreshing()
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 3600);
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+
+        time.Advance(TimeSpan.FromSeconds(3569));
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task When_access_token_from_login_expires_within_30_seconds_then_handler_refreshes_before_sending_request()
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 3600);
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+
+        time.Advance(TimeSpan.FromSeconds(3570));
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(1);
+        api.UnauthorizedCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task When_refresh_before_expiry_fails_then_request_is_sent_with_current_token_and_token_endpoint_is_called_once()
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 3600, failRefresh: true);
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+
+        time.Advance(TimeSpan.FromSeconds(3600));
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        idp.RefreshCount.ShouldBe(1);
+    }
+
+    internal sealed class FakeIdp : OidcClient
+    {
+        private readonly TimeProvider _timeProvider;
+        private readonly int _expiresIn;
+        private readonly ConcurrentDictionary<string, DateTimeOffset> _validAccessTokens = new();
+        private readonly object _sync = new();
+        private string _currentRefreshToken = "RT-0";
+        private int _sequence;
+        private int _refreshCount;
+
+        public FakeIdp(TimeProvider timeProvider, int expiresIn, bool failRefresh = false)
+            : base(new OidcClientOptions { Authority = "http://idp" })
+        {
+            _timeProvider = timeProvider;
+            _expiresIn = expiresIn;
+            FailRefresh = failRefresh;
+        }
+
+        public string InitialRefreshToken => "RT-0";
+        public int RefreshCount => Volatile.Read(ref _refreshCount);
+        public bool FailRefresh { get; set; }
+
+        public string IssueAccessToken()
+        {
+            var accessToken = $"AT-{Interlocked.Increment(ref _sequence)}";
+            _validAccessTokens[accessToken] = _expiresIn > 0
+                ? _timeProvider.GetUtcNow().AddSeconds(_expiresIn)
+                : DateTimeOffset.MaxValue;
+            return accessToken;
+        }
+
+        public bool IsValid(string accessToken) =>
+            accessToken != null
+            && _validAccessTokens.TryGetValue(accessToken, out var expiresAt)
+            && _timeProvider.GetUtcNow() < expiresAt;
+
+        public void RevokeAllAccessTokens() => _validAccessTokens.Clear();
+
+        public override async Task<RefreshTokenResult> RefreshTokenAsync(string refreshToken,
+            Parameters backChannelParameters = null,
+            string scope = null,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            Interlocked.Increment(ref _refreshCount);
+
+            lock (_sync)
+            {
+                if (FailRefresh || refreshToken != _currentRefreshToken)
+                {
+                    return new RefreshTokenResult { Error = "invalid_grant" };
+                }
+
+                _currentRefreshToken = $"RT-{_sequence + 1}";
+                return new RefreshTokenResult
+                {
+                    AccessToken = IssueAccessToken(),
+                    RefreshToken = _currentRefreshToken,
+                    ExpiresIn = _expiresIn
+                };
+            }
+        }
+    }
+
+    internal sealed class FakeApi(FakeIdp idp) : HttpMessageHandler
+    {
+        private int _unauthorizedCount;
+
+        public int UnauthorizedCount => Volatile.Read(ref _unauthorizedCount);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content != null)
+            {
+                // SocketsHttpHandler streams the content without buffering it, so a second send has to read it again.
+                await request.Content.CopyToAsync(Stream.Null, cancellationToken);
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+
+            if (idp.IsValid(request.Headers.Authorization?.Parameter))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+
+            Interlocked.Increment(ref _unauthorizedCount);
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }
+    }
+
+    private sealed class NonSeekableStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+}

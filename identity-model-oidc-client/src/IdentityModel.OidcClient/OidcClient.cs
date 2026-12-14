@@ -198,6 +198,7 @@ public class OidcClient
             return new LoginResult(authorizeResponse.Error, authorizeResponse.ErrorDescription);
         }
 
+        var tokenRequestedAt = TimeProvider.System.GetTimestamp();
         var result = await _processor.ProcessResponseAsync(authorizeResponse, state, backChannelParameters, cancellationToken);
         if (result.IsError)
         {
@@ -266,9 +267,12 @@ public class OidcClient
             loginResult.RefreshTokenHandler = new RefreshTokenDelegatingHandler(
                 this,
                 loginResult.AccessToken,
+                result.TokenResponse.ExpiresIn,
+                tokenRequestedAt,
                 loginResult.RefreshToken,
                 loginResult.TokenResponse.TokenType,
-                Options.RefreshTokenInnerHttpHandler);
+                Options.RefreshTokenInnerHttpHandler,
+                TimeProvider.System);
         }
 
         return loginResult;
