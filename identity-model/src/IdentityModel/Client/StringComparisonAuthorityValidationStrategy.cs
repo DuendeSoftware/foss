@@ -42,7 +42,9 @@ public sealed class StringComparisonAuthorityValidationStrategy : IAuthorityVali
 
     /// <summary>
     /// String "starts with" comparison between endpoint and allowed authorities. The match must end at a path
-    /// segment boundary, and the endpoint's path must stay within the authority's path once dot segments are resolved.
+    /// segment boundary. When the authority has a path, the endpoint's path, as written, must not contain dot
+    /// segments (also percent-encoded or with parameters), percent-encoded separators, double-encoded characters,
+    /// whitespace or control characters, and its segments must start with the authority's segments.
     /// </summary>
     /// <param name="endpoint"></param>
     /// <param name="allowedAuthorities"></param>

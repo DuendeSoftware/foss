@@ -418,4 +418,27 @@ public class DiscoveryPolicyTests_AuthorityUriComparison : DiscoveryPolicyTestsB
         disco.ErrorType.ShouldBe(ResponseErrorType.PolicyViolation);
         disco.Error.ShouldStartWith("Endpoint does not use HTTPS");
     }
+
+    [Theory]
+    [InlineData("https://authority/shared/./oauth")]
+    [InlineData("https://authority/shared/sub/../oauth")]
+    public async Task When_an_additional_endpoint_base_address_has_dot_segments_then_endpoints_under_its_resolved_path_are_accepted(string additionalBaseAddress)
+    {
+        var policy = ForceTestedAuthorityValidationStrategy(new DiscoveryPolicy
+        {
+            RequireHttps = true,
+            ValidateIssuerName = true,
+            ValidateEndpoints = true,
+            AdditionalEndpointBaseAddresses = { additionalBaseAddress }
+        });
+
+        var client = new HttpClient(GetHandler("https://authority/tenant1", "https://authority/shared/oauth"));
+        var disco = await client.GetDiscoveryDocumentAsync(new DiscoveryDocumentRequest
+        {
+            Address = "https://authority/tenant1",
+            Policy = policy
+        }, _ct);
+
+        disco.IsError.ShouldBeFalse($"the application's own base address is used as Uri resolves it: {disco.Error}");
+    }
 }
