@@ -70,6 +70,19 @@ public class DiscoveryPolicyTests_MtlsEndpointAliases
     }
 
     [Fact]
+    public async Task when_discovery_has_a_non_endpoint_mtls_alias_member_before_an_http_endpoint_alias_expect_a_policy_error_naming_the_endpoint_alias()
+    {
+        var disco = await GetDiscoveryDocument(new Dictionary<string, object>
+        {
+            ["custom_uri"] = "https://other.example/custom",
+            [OidcConstants.Discovery.TokenEndpoint] = "http://mtls.other.example/connect/token"
+        });
+
+        disco.IsError.ShouldBeTrue("an http endpoint alias after an ignored member is still refused");
+        disco.Error.ShouldBe("mTLS endpoint alias token_endpoint does not use HTTPS: http://mtls.other.example/connect/token");
+    }
+
+    [Fact]
     public async Task when_discovery_has_an_http_mtls_alias_and_RequireHttps_is_false_expect_the_alias_to_be_accepted()
     {
         var disco = await GetDiscoveryDocument(

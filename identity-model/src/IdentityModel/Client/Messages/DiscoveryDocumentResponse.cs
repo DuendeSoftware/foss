@@ -860,7 +860,7 @@ public class DiscoveryDocumentResponse : ProtocolResponse
 
     // mTLS endpoint aliases may be on a different host than the authority (RFC 8705, section 5),
     // so they get the URL and HTTPS checks but not the host and base address checks.
-    // Members that don't define an endpoint have no meaning there and are ignored.
+    // Members whose name doesn't end in "endpoint" are ignored, our reading of RFC 8705 section 5.
     private static bool IsValidMtlsEndpointAlias(JsonElement json, DiscoveryPolicy policy, [NotNullWhen(false)] out string? error)
     {
         error = null;
