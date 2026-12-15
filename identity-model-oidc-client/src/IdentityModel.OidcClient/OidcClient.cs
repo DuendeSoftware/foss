@@ -426,7 +426,12 @@ public class OidcClient
 
                 if (disco.ErrorType == ResponseErrorType.Exception)
                 {
-                    throw new InvalidOperationException("Error loading discovery document: " + disco.Error, disco.Exception);
+                    throw new DiscoveryDocumentUnavailableException("Error loading discovery document: " + disco.Error, disco.Exception);
+                }
+
+                if (disco.ErrorType == ResponseErrorType.Http)
+                {
+                    throw new DiscoveryDocumentUnavailableException("Error loading discovery document: " + disco.Error, null);
                 }
 
                 throw new InvalidOperationException("Error loading discovery document: " + disco.Error);

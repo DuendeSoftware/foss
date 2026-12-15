@@ -152,10 +152,10 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
             {
                 refreshedAccessToken = await RefreshTokensAsync(accessToken, cancellationToken);
             }
-            catch (Exception ex) when (accessToken.IsPresent() && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (accessToken.IsPresent() && !cancellationToken.IsCancellationRequested && IsTransientRefreshFailure(ex))
             {
-                // The current token may still be accepted, so a failing token endpoint or discovery must not fail this request.
-                _logger.LogWarning(ex, "Refreshing the access token before it expires failed; sending the request with the current access token");
+                // The current token may still be accepted, so an unreachable token endpoint or discovery document must not fail this request.
+                _logger.LogWarning("Refreshing the access token before it expires failed ({exceptionType}: {message}); sending the request with the current access token", ex.GetType().Name, ex.Message);
                 refreshedAccessToken = null;
             }
 
@@ -290,6 +290,10 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
 
     private bool IsAccessTokenExpired() =>
         _accessTokenRefreshAt is { } refreshAt && _timeProvider.GetTimestamp() >= refreshAt;
+
+    // Timeouts, network errors and an unreachable discovery document are transient. Configuration errors stay fatal.
+    private static bool IsTransientRefreshFailure(Exception ex) =>
+        ex is OperationCanceledException or HttpRequestException or DiscoveryDocumentUnavailableException;
 
     // expires_in is optional (RFC 6749 section 5.1). Without it the lifetime is unknown and only a 401 triggers a refresh.
     // The token is refreshed a little before it expires, so it doesn't expire on its way to the API:

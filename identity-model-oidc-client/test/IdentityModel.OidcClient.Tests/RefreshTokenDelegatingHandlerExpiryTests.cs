@@ -220,6 +220,49 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         await Should.ThrowAsync<OperationCanceledException>(() => client.GetAsync("http://api/", cts.Token));
     }
 
+    [Fact]
+    public async Task When_discovery_document_cannot_be_loaded_before_expiry_then_request_is_sent_with_current_token()
+    {
+        var response = await SendNearExpiryWithRealOidcClient(new OidcClientOptions
+        {
+            ClientId = "client",
+            Authority = "https://idp",
+            BackchannelHandler = new StatusHandler(HttpStatusCode.ServiceUnavailable)
+        });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task When_refresh_configuration_is_invalid_then_refresh_before_expiry_throws()
+    {
+        var send = () => SendNearExpiryWithRealOidcClient(new OidcClientOptions
+        {
+            ClientId = "client",
+            ProviderInformation = new ProviderInformation { IssuerName = "https://idp", AuthorizeEndpoint = "https://idp/authorize" }
+        });
+
+        await Should.ThrowAsync<InvalidOperationException>(send);
+    }
+
+    private async Task<HttpResponseMessage> SendNearExpiryWithRealOidcClient(OidcClientOptions options)
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 3600);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            new OidcClient(options), loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", new FakeApi(idp), time));
+
+        time.Advance(TimeSpan.FromSeconds(3580));
+        return await client.GetAsync("http://api/", _ct);
+    }
+
+    private sealed class StatusHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status));
+    }
+
     internal sealed class FakeIdp : OidcClient
     {
         private readonly TimeProvider _timeProvider;
