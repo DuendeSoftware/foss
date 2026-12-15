@@ -72,7 +72,7 @@ internal static class EndpointBaseAddress
     // the ones that a server or a browser resolves differently.
     private static List<string>? GetEndpointSegments(Uri endpoint)
     {
-        var path = GetOriginalPath(endpoint).Trim();
+        var path = GetOriginalPath(endpoint);
         if (path.Any(char.IsControl))
         {
             return null;
@@ -101,7 +101,8 @@ internal static class EndpointBaseAddress
 
     private static string GetOriginalPath(Uri uri)
     {
-        var url = uri.OriginalString;
+        // Uri ignores whitespace at the ends of the URL, so only the ends of the whole URL are trimmed.
+        var url = uri.OriginalString.Trim();
         var authorityStart = url.IndexOf("://", StringComparison.Ordinal) + 3;
         var pathStart = url.IndexOfAny(AuthorityTerminators, authorityStart);
         if (pathStart < 0 || url[pathStart] is '?' or '#')
