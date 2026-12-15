@@ -34,7 +34,7 @@ internal static class EndpointBaseAddress
     /// Checks that the path of <paramref name="endpoint"/> is within the path of <paramref name="baseAddress"/>.
     /// When the base address has a path, the endpoint's path, as written, must not contain dot segments (also
     /// percent-encoded or with parameters, such as <c>..;x</c>), percent-encoded separators, double-encoded
-    /// characters, whitespace or control characters, and its segments must start with the base address's segments.
+    /// characters or control characters, and its segments must start with the base address's segments.
     /// The base address is the application's own setting, so its path is used as <see cref="Uri"/> resolves it.
     /// </summary>
     public static bool IsPathWithinBaseAddress(Uri endpoint, Uri baseAddress, StringComparison comparison)
@@ -72,8 +72,8 @@ internal static class EndpointBaseAddress
     // the ones that a server or a browser resolves differently.
     private static List<string>? GetEndpointSegments(Uri endpoint)
     {
-        var path = GetOriginalPath(endpoint);
-        if (path.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+        var path = GetOriginalPath(endpoint).Trim();
+        if (path.Any(char.IsControl))
         {
             return null;
         }
@@ -139,10 +139,15 @@ internal static class EndpointBaseAddress
         var hostStart = url.IndexOf("://", StringComparison.Ordinal) + 3;
         var hostEnd = url.IndexOfAny(AuthorityTerminators, hostStart);
         var authority = hostEnd < 0 ? url.Substring(hostStart) : url.Substring(hostStart, hostEnd - hostStart);
-        var explicitPort = ":" + uri.Port.ToString(CultureInfo.InvariantCulture);
+        var colon = authority.LastIndexOf(':');
+        if (colon < 0 || colon < authority.LastIndexOf(']'))
+        {
+            return url;
+        }
 
-        return authority.EndsWith(explicitPort, StringComparison.Ordinal)
-            ? url.Remove(hostStart + authority.Length - explicitPort.Length, explicitPort.Length)
+        var writtenPort = authority.Substring(colon + 1);
+        return int.TryParse(writtenPort, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port == uri.Port
+            ? url.Remove(hostStart + colon, authority.Length - colon)
             : url;
     }
 }

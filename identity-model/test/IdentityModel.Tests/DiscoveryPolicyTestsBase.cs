@@ -62,6 +62,7 @@ public abstract class DiscoveryPolicyTestsBase
     private const string OutsidePath = "an endpoint outside the authority's path must not be trusted";
     private const string Ambiguous = "an endpoint whose path a server could resolve differently must not be trusted";
     private const string InsidePath = "an endpoint within the authority's path must be trusted";
+    private const string DifferentPort = "an endpoint on a different port must not be trusted";
 
     [Theory]
     [InlineData("https://authority/tenant1-other")]
@@ -138,6 +139,9 @@ public abstract class DiscoveryPolicyTestsBase
     [InlineData("https://authority/tenant1/100%25")]
     [InlineData("https://authority/tenant1/100%25/sub")]
     [InlineData("https://authority/tenant1//sub")]
+    [InlineData("https://authority/tenant1/sub ")]
+    [InlineData("https://authority/tenant1/sub\u00A0name")]
+    [InlineData("https://authority/tenant1/subu{00A0}name")]
     [InlineData("https://authority:443/tenant1")]
     [InlineData("https://authority:443/tenant1/sub")]
     public async Task When_authority_has_a_path_and_endpoint_is_within_that_path_then_endpoint_is_accepted(string endpointBase)
@@ -225,6 +229,9 @@ public abstract class DiscoveryPolicyTestsBase
     [InlineData("https://authority:443", "https://authority/connect/token")]
     [InlineData("https://authority/tenant1", "https://authority:443/tenant1/connect/token")]
     [InlineData("http://authority", "http://authority:80/connect/token")]
+    [InlineData("https://authority", "https://authority:0443/connect/token")]
+    [InlineData("http://authority", "http://authority:080/connect/token")]
+    [InlineData("https://authority:0443/tenant1", "https://authority/tenant1/connect/token")]
     public void When_only_one_side_writes_the_default_port_then_endpoint_is_accepted(string baseAddress, string endpoint)
     {
         var strategy = ForceTestedAuthorityValidationStrategy(new DiscoveryPolicy()).AuthorityValidationStrategy;
@@ -237,13 +244,14 @@ public abstract class DiscoveryPolicyTestsBase
     [Theory]
     [InlineData("https://authority", "https://authority:5000/connect/token")]
     [InlineData("https://authority:5000", "https://authority/connect/token")]
+    [InlineData("https://authority", "https://authority:04430/connect/token")]
     public void When_endpoint_and_base_address_have_different_ports_then_endpoint_is_rejected(string baseAddress, string endpoint)
     {
         var strategy = ForceTestedAuthorityValidationStrategy(new DiscoveryPolicy()).AuthorityValidationStrategy;
 
         var result = strategy.IsEndpointValid(endpoint, [baseAddress]);
 
-        result.Success.ShouldBeFalse(OutsidePath);
+        result.Success.ShouldBeFalse(DifferentPort);
     }
 
     private async Task<DiscoveryDocumentResponse> GetDiscoveryDocumentAsync(string authority, string endpointBase, params string[] additionalEndpointBaseAddresses)
