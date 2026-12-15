@@ -32,6 +32,9 @@ internal class OpenIdConnectUserTokenEndpoint(
     private const string IdentityTokenOptionName =
         nameof(UserTokenManagementOptions) + "." + nameof(UserTokenManagementOptions.MaxIdentityTokenLength);
 
+    private const string ScopeOptionName =
+        nameof(UserTokenManagementOptions) + "." + nameof(UserTokenManagementOptions.MaxScopeLength);
+
     /// <inheritdoc/>
     public async Task<TokenResult<UserToken>> RefreshAccessTokenAsync(
         UserRefreshToken refreshToken,
@@ -184,7 +187,10 @@ internal class OpenIdConnectUserTokenEndpoint(
                     response.RefreshToken,
                     managementOptions.MaxRefreshTokenLength,
                     RefreshTokenOptionName),
-            Scope = Scope.ParseOrDefault(response.Scope),
+            Scope = TokenParsing.ParseScopeOrDefault(
+                response.Scope,
+                managementOptions.MaxScopeLength,
+                ScopeOptionName),
             ClientId = oidc.ClientId
         };
 

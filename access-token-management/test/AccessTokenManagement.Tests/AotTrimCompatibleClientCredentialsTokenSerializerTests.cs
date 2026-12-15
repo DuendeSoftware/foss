@@ -29,6 +29,19 @@ public class AotTrimCompatibleClientCredentialsTokenSerializerTests
     }
 
     [Fact]
+    public void When_cached_scope_is_longer_than_default_MaxLength_then_Deserialize_reads_it()
+    {
+        var longScope = new string('a', Scope.MaxLength + 1);
+        var token = Some.ClientCredentialsToken() with { Scope = Scope.Parse(longScope, Scope.MaxLength * 2) };
+        var writer = new ArrayBufferWriter<byte>();
+        CreateSut().Serialize(token, writer);
+
+        var cached = CreateSut().Deserialize(new ReadOnlySequence<byte>(writer.WrittenMemory));
+
+        cached.Scope?.ToString().ShouldBe(longScope);
+    }
+
+    [Fact]
     public void Serialized_cache_format_is_unchanged()
     {
         var token = Some.ClientCredentialsToken();

@@ -21,7 +21,8 @@ internal sealed class AotTrimCompatibleClientCredentialsTokenSerializer : IHybri
         {
             Converters =
             {
-                new TrustedAccessTokenJsonConverter()
+                new TrustedAccessTokenJsonConverter(),
+                new TrustedScopeJsonConverter()
             }
         };
 
