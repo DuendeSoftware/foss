@@ -13,7 +13,6 @@ public class RefreshTokenDelegatingHandlerExpiryTests
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
 
-    // The handler refreshes once half of a one second lifetime has passed; the API rejects the token after the full second.
     private static readonly TimeSpan WaitUntilExpired = TimeSpan.FromMilliseconds(1200);
 
     [Fact]
@@ -143,6 +142,84 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         idp.RefreshCount.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task When_concurrent_requests_get_401_for_the_same_access_token_then_handler_refreshes_once()
+    {
+        var idp = new FakeIdp(TimeProvider.System, expiresIn: 0);
+        var api = new FakeApi(idp);
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(idp, null, idp.InitialRefreshToken, innerHandler: api));
+        (await client.GetAsync("http://api/", _ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RevokeAllAccessTokens();
+        api.HoldResponsesUntil(6);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => client.GetAsync("http://api/", _ct)));
+
+        responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.OK);
+        api.UnauthorizedCount.ShouldBe(5);
+        idp.RefreshCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task When_concurrent_requests_get_401_and_the_new_access_token_is_already_due_for_refresh_then_handler_refreshes_once()
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 10) { OnRefresh = () => time.Advance(TimeSpan.FromSeconds(6)) };
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+        idp.RevokeAllAccessTokens();
+        api.HoldResponsesUntil(5);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => client.GetAsync("http://api/", _ct)));
+
+        responses.ShouldAllBe(r => r.StatusCode == HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_token_endpoint_times_out_before_expiry_then_request_is_sent_with_current_token()
+    {
+        var time = new FakeTimeProvider();
+        var idp = new FakeIdp(time, expiresIn: 3600)
+        {
+            RefreshThrows = _ => new TaskCanceledException("timeout", new TimeoutException())
+        };
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+
+        time.Advance(TimeSpan.FromSeconds(3580));
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        idp.RefreshCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_caller_cancels_during_refresh_before_expiry_then_request_is_cancelled()
+    {
+        var time = new FakeTimeProvider();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_ct);
+        var idp = new FakeIdp(time, expiresIn: 3600)
+        {
+            RefreshThrows = ct =>
+            {
+                cts.Cancel();
+                return new OperationCanceledException(ct);
+            }
+        };
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        using var client = new HttpClient(new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time));
+
+        time.Advance(TimeSpan.FromSeconds(3580));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => client.GetAsync("http://api/", cts.Token));
+    }
+
     internal sealed class FakeIdp : OidcClient
     {
         private readonly TimeProvider _timeProvider;
@@ -164,6 +241,8 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         public string InitialRefreshToken => "RT-0";
         public int RefreshCount => Volatile.Read(ref _refreshCount);
         public bool FailRefresh { get; set; }
+        public Func<CancellationToken, Exception> RefreshThrows { get; set; }
+        public Action OnRefresh { get; set; }
 
         public string IssueAccessToken()
         {
@@ -188,6 +267,12 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         {
             await Task.Yield();
             Interlocked.Increment(ref _refreshCount);
+            if (RefreshThrows?.Invoke(cancellationToken) is { } exception)
+            {
+                throw exception;
+            }
+
+            OnRefresh?.Invoke();
 
             lock (_sync)
             {
@@ -210,8 +295,13 @@ public class RefreshTokenDelegatingHandlerExpiryTests
     internal sealed class FakeApi(FakeIdp idp) : HttpMessageHandler
     {
         private int _unauthorizedCount;
+        private int _arrivals;
+        private int _holdUntil;
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int UnauthorizedCount => Volatile.Read(ref _unauthorizedCount);
+
+        public void HoldResponsesUntil(int requests) => _holdUntil = requests;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -222,8 +312,20 @@ public class RefreshTokenDelegatingHandlerExpiryTests
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(20), cancellationToken);
+            var valid = idp.IsValid(request.Headers.Authorization?.Parameter);
 
-            if (idp.IsValid(request.Headers.Authorization?.Parameter))
+            var arrival = Interlocked.Increment(ref _arrivals);
+            if (arrival <= _holdUntil)
+            {
+                if (arrival == _holdUntil)
+                {
+                    _released.SetResult();
+                }
+
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+
+            if (valid)
             {
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }

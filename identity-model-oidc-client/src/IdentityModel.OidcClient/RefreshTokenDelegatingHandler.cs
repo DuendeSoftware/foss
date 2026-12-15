@@ -147,7 +147,18 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         var refreshFailed = false;
         if (accessToken.IsMissing() || expired)
         {
-            var refreshedAccessToken = await RefreshTokensAsync(accessToken, cancellationToken);
+            string refreshedAccessToken;
+            try
+            {
+                refreshedAccessToken = await RefreshTokensAsync(accessToken, cancellationToken);
+            }
+            catch (Exception ex) when (accessToken.IsPresent() && !cancellationToken.IsCancellationRequested)
+            {
+                // The current token may still be accepted, so a failing token endpoint or discovery must not fail this request.
+                _logger.LogWarning(ex, "Refreshing the access token before it expires failed; sending the request with the current access token");
+                refreshedAccessToken = null;
+            }
+
             if (refreshedAccessToken != null)
             {
                 accessToken = refreshedAccessToken;
@@ -206,7 +217,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         {
             try
             {
-                if (_accessToken.IsPresent() && _accessToken != rejectedAccessToken && !IsAccessTokenExpired())
+                if (_accessToken.IsPresent() && _accessToken != rejectedAccessToken)
                 {
                     return _accessToken;
                 }
