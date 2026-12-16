@@ -263,7 +263,6 @@
     {
         public const int MaxLength = 100;
         public static readonly Duende.AccessTokenManagement.TokenFailureKind ErrorResponse;
-        public static readonly Duende.AccessTokenManagement.TokenFailureKind InvalidResponse;
         public static readonly Duende.AccessTokenManagement.TokenFailureKind NoResponse;
         public static readonly Duende.AccessTokenManagement.TokenFailureKind NotRequested;
         public TokenFailureKind() { }

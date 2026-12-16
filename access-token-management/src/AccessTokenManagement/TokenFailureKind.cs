@@ -33,16 +33,11 @@ public readonly record struct TokenFailureKind : IStronglyTypedValue<TokenFailur
     public static readonly TokenFailureKind NoResponse = new("no_response");
 
     /// <summary>
-    /// The server answered with an error status (4xx or 5xx), with or without an OAuth error body.
+    /// A response arrived but the request failed: the server answered with an error status, or with a response that could not be used,
+    /// for example a body that is not a JSON object or a redirect.
     /// See <see cref="FailedResult.StatusCode"/> and <see cref="FailedResult.OAuthError"/>.
     /// </summary>
     public static readonly TokenFailureKind ErrorResponse = new("error_response");
-
-    /// <summary>
-    /// A response with a non-error status (2xx or 3xx) arrived but could not be used, for example its body was not a JSON object,
-    /// it was a redirect or carried an OAuth error.
-    /// </summary>
-    public static readonly TokenFailureKind InvalidResponse = new("invalid_response");
 
     /// <summary>
     /// Returns the string representation of the failure kind.

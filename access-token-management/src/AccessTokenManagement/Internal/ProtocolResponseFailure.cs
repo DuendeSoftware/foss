@@ -9,17 +9,8 @@ namespace Duende.AccessTokenManagement.Internal;
 
 internal static class ProtocolResponseFailure
 {
-    public static TokenFailureKind Kind(ProtocolResponse response)
-    {
-        if (response.HttpResponse == null)
-        {
-            return TokenFailureKind.NoResponse;
-        }
-
-        return (int)response.HttpResponse.StatusCode >= 400
-            ? TokenFailureKind.ErrorResponse
-            : TokenFailureKind.InvalidResponse;
-    }
+    public static TokenFailureKind Kind(ProtocolResponse response) =>
+        response.HttpResponse == null ? TokenFailureKind.NoResponse : TokenFailureKind.ErrorResponse;
 
     public static HttpStatusCode? StatusCode(ProtocolResponse response) => response.HttpResponse?.StatusCode;
 

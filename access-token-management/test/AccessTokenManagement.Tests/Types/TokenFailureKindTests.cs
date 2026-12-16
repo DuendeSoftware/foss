@@ -58,7 +58,6 @@ public class TokenFailureKindTests
     {
         { "not_requested", TokenFailureKind.NotRequested },
         { "no_response", TokenFailureKind.NoResponse },
-        { "error_response", TokenFailureKind.ErrorResponse },
-        { "invalid_response", TokenFailureKind.InvalidResponse }
+        { "error_response", TokenFailureKind.ErrorResponse }
     };
 }

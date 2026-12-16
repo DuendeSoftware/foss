@@ -1158,7 +1158,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             new FailedResult("'<' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1185,7 +1185,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             new FailedResult("Token endpoint returned a JSON body that is not an object")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1199,7 +1199,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             new FailedResult("Found")
             {
                 StatusCode = HttpStatusCode.Found,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1209,7 +1209,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             new FailedResult("invalid_grant", "expired")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse,
+                Kind = TokenFailureKind.ErrorResponse,
                 OAuthError = "invalid_grant"
             }
         },

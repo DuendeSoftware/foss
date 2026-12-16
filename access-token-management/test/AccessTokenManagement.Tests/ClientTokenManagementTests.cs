@@ -1141,7 +1141,7 @@ public class ClientTokenManagementTests
             new FailedResult("'<' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.", "unknown")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1168,7 +1168,7 @@ public class ClientTokenManagementTests
             new FailedResult("Token endpoint returned a JSON body that is not an object", "unknown")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1191,7 +1191,7 @@ public class ClientTokenManagementTests
             new FailedResult("Found", "unknown")
             {
                 StatusCode = HttpStatusCode.Found,
-                Kind = TokenFailureKind.InvalidResponse
+                Kind = TokenFailureKind.ErrorResponse
             }
         },
         {
@@ -1201,7 +1201,7 @@ public class ClientTokenManagementTests
             new FailedResult("invalid_client", "bad secret")
             {
                 StatusCode = HttpStatusCode.OK,
-                Kind = TokenFailureKind.InvalidResponse,
+                Kind = TokenFailureKind.ErrorResponse,
                 OAuthError = "invalid_client"
             }
         },
