@@ -245,6 +245,78 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         await Should.ThrowAsync<InvalidOperationException>(send);
     }
 
+    [Fact]
+    public async Task When_discovery_document_requires_https_then_refresh_before_expiry_throws()
+    {
+        var send = () => SendNearExpiryWithRealOidcClient(new OidcClientOptions
+        {
+            ClientId = "client",
+            Authority = "http://idp",
+            BackchannelHandler = new StatusHandler(HttpStatusCode.OK)
+        });
+
+        await Should.ThrowAsync<InvalidOperationException>(send);
+    }
+
+    [Fact]
+    public async Task When_discovery_document_is_not_found_then_refresh_before_expiry_throws()
+    {
+        var send = () => SendNearExpiryWithRealOidcClient(new OidcClientOptions
+        {
+            ClientId = "client",
+            Authority = "https://idp",
+            BackchannelHandler = new StatusHandler(HttpStatusCode.NotFound)
+        });
+
+        await Should.ThrowAsync<InvalidOperationException>(send);
+    }
+
+    [Fact]
+    public async Task When_discovery_backchannel_fails_with_network_error_then_request_is_sent_with_current_token()
+    {
+        var response = await SendNearExpiryWithRealOidcClient(new OidcClientOptions
+        {
+            ClientId = "client",
+            Authority = "https://idp",
+            BackchannelHandler = new ThrowingHandler(new HttpRequestException("connection refused"))
+        });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task When_another_request_holds_the_lock_during_a_slow_refresh_before_expiry_then_request_is_sent_with_current_token()
+    {
+        var time = new FakeTimeProvider();
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var idp = new FakeIdp(time, expiresIn: 3600)
+        {
+            BeforeRefresh = async () =>
+            {
+                refreshStarted.TrySetResult();
+                await releaseRefresh.Task;
+            }
+        };
+        var api = new FakeApi(idp);
+        var loginAccessToken = idp.IssueAccessToken();
+        var handler = new RefreshTokenDelegatingHandler(
+            idp, loginAccessToken, 3600, time.GetTimestamp(), idp.InitialRefreshToken, "Bearer", api, time)
+        {
+            Timeout = TimeSpan.FromMilliseconds(100)
+        };
+        using var client = new HttpClient(handler);
+        time.Advance(TimeSpan.FromSeconds(3580));
+        var refreshing = client.GetAsync("http://api/", _ct);
+        await refreshStarted.Task.WaitAsync(_ct);
+
+        var response = await client.GetAsync("http://api/", _ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        releaseRefresh.SetResult();
+        (await refreshing).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     private async Task<HttpResponseMessage> SendNearExpiryWithRealOidcClient(OidcClientOptions options)
     {
         var time = new FakeTimeProvider();
@@ -261,6 +333,12 @@ public class RefreshTokenDelegatingHandlerExpiryTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(status));
+    }
+
+    private sealed class ThrowingHandler(Exception exception) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(exception);
     }
 
     internal sealed class FakeIdp : OidcClient
@@ -286,6 +364,7 @@ public class RefreshTokenDelegatingHandlerExpiryTests
         public bool FailRefresh { get; set; }
         public Func<CancellationToken, Exception> RefreshThrows { get; set; }
         public Action OnRefresh { get; set; }
+        public Func<Task> BeforeRefresh { get; set; }
 
         public string IssueAccessToken()
         {
@@ -316,6 +395,10 @@ public class RefreshTokenDelegatingHandlerExpiryTests
             }
 
             OnRefresh?.Invoke();
+            if (BeforeRefresh != null)
+            {
+                await BeforeRefresh();
+            }
 
             lock (_sync)
             {

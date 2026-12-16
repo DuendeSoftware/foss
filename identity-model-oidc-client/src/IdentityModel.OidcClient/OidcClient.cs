@@ -1,6 +1,7 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Net;
 using System.Security.Claims;
 using Duende.IdentityModel.Client;
 using Duende.IdentityModel.OidcClient.Browser;
@@ -424,17 +425,18 @@ public class OidcClient
             {
                 _logger.LogError("Error loading discovery document: {errorType} - {error}", disco.ErrorType.ToString(), disco.Error);
 
-                if (disco.ErrorType == ResponseErrorType.Exception)
+                // Only failures to reach the server are worth retrying later; policy violations, bad responses and 4xx answers are configuration errors.
+                if (disco.ErrorType == ResponseErrorType.Exception && disco.Exception is HttpRequestException)
                 {
                     throw new DiscoveryDocumentUnavailableException("Error loading discovery document: " + disco.Error, disco.Exception);
                 }
 
-                if (disco.ErrorType == ResponseErrorType.Http)
+                if (disco.ErrorType == ResponseErrorType.Http && IsTransientStatusCode(disco.HttpStatusCode))
                 {
                     throw new DiscoveryDocumentUnavailableException("Error loading discovery document: " + disco.Error, null);
                 }
 
-                throw new InvalidOperationException("Error loading discovery document: " + disco.Error);
+                throw new InvalidOperationException("Error loading discovery document: " + disco.Error, disco.Exception);
             }
 
             _logger.LogDebug("Successfully loaded discovery document");
@@ -516,4 +518,7 @@ public class OidcClient
 
         return new ClaimsPrincipal(new ClaimsIdentity(userClaims, user.Identity?.AuthenticationType, user.Identities.First().NameClaimType, user.Identities.First().RoleClaimType));
     }
+
+    private static bool IsTransientStatusCode(HttpStatusCode statusCode) =>
+        statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests || (int)statusCode >= 500;
 }

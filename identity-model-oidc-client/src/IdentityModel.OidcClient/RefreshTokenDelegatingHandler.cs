@@ -20,12 +20,10 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider = TimeProvider.System;
 
-    private string _accessToken;
+    // Replaced as a whole under _lock and read without it, so a request never waits for a refresh in progress to learn the current token.
+    private volatile AccessTokenState _accessTokenState;
     private string _accessTokenType;
     private string _refreshToken;
-
-    // Monotonic timestamp (TimeProvider.GetTimestamp) after which the access token is treated as expired; null when its lifetime is unknown.
-    private long? _accessTokenRefreshAt;
 
     private bool _disposed;
 
@@ -37,25 +35,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
     /// <summary>
     /// Gets the current access token
     /// </summary>
-    public string AccessToken
-    {
-        get
-        {
-            if (_lock.Wait(Timeout))
-            {
-                try
-                {
-                    return _accessToken;
-                }
-                finally
-                {
-                    _lock.Release();
-                }
-            }
-
-            return null;
-        }
-    }
+    public string AccessToken => _accessTokenState.AccessToken;
 
     /// <summary>
     /// Gets the current refresh token
@@ -97,7 +77,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
     public RefreshTokenDelegatingHandler(OidcClient oidcClient, string accessToken, string refreshToken, string tokenType = "Bearer", HttpMessageHandler innerHandler = null)
     {
         _oidcClient = oidcClient ?? throw new ArgumentNullException(nameof(oidcClient));
-        _accessToken = accessToken;
+        _accessTokenState = new AccessTokenState(accessToken, RefreshAt: null);
         _accessTokenType = tokenType;
 
         _logger = _oidcClient.Options.LoggerFactory.CreateLogger<RefreshTokenDelegatingHandler>();
@@ -129,7 +109,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         if (accessToken.IsPresent())
         {
-            _accessTokenRefreshAt = GetRefreshAt(accessTokenIssuedAt, accessTokenExpiresIn);
+            _accessTokenState = new AccessTokenState(accessToken, GetRefreshAt(accessTokenIssuedAt, accessTokenExpiresIn));
         }
     }
 
@@ -143,7 +123,9 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
     /// </returns>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var (accessToken, expired) = await GetAccessTokenAsync(cancellationToken);
+        var current = _accessTokenState;
+        var accessToken = current.AccessToken;
+        var expired = IsExpired(current);
         var refreshFailed = false;
         if (accessToken.IsMissing() || expired)
         {
@@ -217,9 +199,10 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         {
             try
             {
-                if (_accessToken.IsPresent() && _accessToken != rejectedAccessToken)
+                var current = _accessTokenState;
+                if (current.AccessToken.IsPresent() && current.AccessToken != rejectedAccessToken)
                 {
-                    return _accessToken;
+                    return current.AccessToken;
                 }
 
                 if (_refreshToken.IsMissing())
@@ -236,8 +219,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
 
                 if (!response.IsError)
                 {
-                    _accessToken = response.AccessToken;
-                    _accessTokenRefreshAt = GetRefreshAt(requestedAt, response.ExpiresIn);
+                    _accessTokenState = new AccessTokenState(response.AccessToken, GetRefreshAt(requestedAt, response.ExpiresIn));
                     if (!response.RefreshToken.IsMissing())
                     {
                         _refreshToken = response.RefreshToken;
@@ -257,7 +239,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
                     }).ConfigureAwait(false);
 #pragma warning restore 4014
 
-                    return _accessToken;
+                    return response.AccessToken;
                 }
 
                 _logger.LogError("Failed on RefreshTokensAsync: {error} - {description}", response.Error, response.ErrorDescription);
@@ -271,25 +253,8 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         return null;
     }
 
-    private async Task<(string AccessToken, bool Expired)> GetAccessTokenAsync(CancellationToken cancellationToken)
-    {
-        if (await _lock.WaitAsync(Timeout, cancellationToken).ConfigureAwait(false))
-        {
-            try
-            {
-                return (_accessToken, IsAccessTokenExpired());
-            }
-            finally
-            {
-                _lock.Release();
-            }
-        }
-
-        return (null, false);
-    }
-
-    private bool IsAccessTokenExpired() =>
-        _accessTokenRefreshAt is { } refreshAt && _timeProvider.GetTimestamp() >= refreshAt;
+    private bool IsExpired(AccessTokenState state) =>
+        state.RefreshAt is { } refreshAt && _timeProvider.GetTimestamp() >= refreshAt;
 
     // Timeouts, network errors and an unreachable discovery document are transient. Configuration errors stay fatal.
     private static bool IsTransientRefreshFailure(Exception ex) =>
@@ -310,4 +275,7 @@ public class RefreshTokenDelegatingHandler : DelegatingHandler
         var usableFor = lifetime - refreshBeforeExpiration;
         return issuedAt + (long)(usableFor.TotalSeconds * _timeProvider.TimestampFrequency);
     }
+
+    // RefreshAt is the monotonic timestamp (TimeProvider.GetTimestamp) after which the access token is refreshed before use; null when its lifetime is unknown.
+    private sealed record AccessTokenState(string AccessToken, long? RefreshAt);
 }
