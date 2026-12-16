@@ -492,6 +492,67 @@ public class ClientTokenManagementTests
         _mockHttp.GetMatchCount(mockedRequest).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task When_token_endpoint_scope_exceeds_1024_and_MaxScopeLength_is_raised_then_token_is_cached_and_served_from_cache()
+    {
+        _services.AddClientCredentialsTokenManagement(o => o.MaxScopeLength = Scope.MaxLength * 2)
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+
+        var longScope = new string('a', Scope.MaxLength + 1);
+        var mockedScopeRequest = _mockHttp.When("/connect/token")
+            .Respond(_ => Some.TokenHttpResponse(new
+            {
+                access_token = "access_token",
+                token_type = "Bearer",
+                expires_in = 3600,
+                scope = longScope,
+            }));
+
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var token = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct).GetToken();
+        token.Scope?.ToString().ShouldBe(longScope);
+
+        token = await sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct).GetToken();
+        token.Scope?.ToString().ShouldBe(longScope);
+
+        _mockHttp.GetMatchCount(mockedScopeRequest).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task When_token_endpoint_scope_exceeds_default_MaxScopeLength_then_GetAccessTokenAsync_throws_naming_the_option()
+    {
+        _services.AddClientCredentialsTokenManagement()
+            .AddClient("test", client => Some.ClientCredentialsClient(client));
+
+        var longScope = new string('a', Scope.MaxLength + 1);
+        _mockHttp.When("/connect/token")
+            .Respond(_ => Some.TokenHttpResponse(new
+            {
+                access_token = "access_token",
+                token_type = "Bearer",
+                expires_in = 3600,
+                scope = longScope,
+            }));
+
+        _services.AddHttpClient(ClientCredentialsTokenManagementDefaults.BackChannelHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(() => _mockHttp);
+
+        var provider = _services.BuildServiceProvider();
+        var sut = provider.GetRequiredService<IClientCredentialsTokenManager>();
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => sut.GetAccessTokenAsync(ClientCredentialsClientName.Parse("test"), ct: _ct));
+
+        exception.Message.ShouldContain("ClientCredentialsTokenManagementOptions.MaxScopeLength");
+        exception.Message.ShouldContain(Scope.MaxLength.ToString());
+        exception.Message.ShouldNotContain(longScope);
+    }
+
     // HybridCache skips a plain MemoryDistributedCache as its second level, so wrap it.
     private sealed class SharedCache(IDistributedCache inner) : IDistributedCache
     {

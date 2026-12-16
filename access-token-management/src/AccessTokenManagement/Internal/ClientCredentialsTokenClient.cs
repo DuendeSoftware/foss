@@ -174,7 +174,10 @@ internal class ClientCredentialsTokenClient(
             Expiration = response.ExpiresIn == 0
                 ? DateTimeOffset.MaxValue
                 : time.GetUtcNow().AddSeconds(response.ExpiresIn),
-            Scope = Scope.ParseOrDefault(response.Scope),
+            Scope = TokenParsing.ParseScopeOrDefault(
+                response.Scope,
+                managementOptions.Value.MaxScopeLength,
+                nameof(ClientCredentialsTokenManagementOptions) + "." + nameof(ClientCredentialsTokenManagementOptions.MaxScopeLength)),
             ClientId = ClientId.Parse(request.ClientId)
         };
 

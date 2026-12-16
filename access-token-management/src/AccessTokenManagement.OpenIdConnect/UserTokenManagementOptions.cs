@@ -80,6 +80,14 @@ public sealed class UserTokenManagementOptions
     /// </summary>
     public int MaxIdentityTokenLength { get; set; } = IdentityToken.MaxLength;
 
+    /// <summary>
+    /// The maximum accepted length of the scope returned by the token endpoint for user tokens. The limit is
+    /// applied to token endpoint refresh responses. Requested scopes are still limited to
+    /// <see cref="Scope.MaxLength"/>. The value must be greater than zero.
+    /// The default is <see cref="Scope.MaxLength"/>.
+    /// </summary>
+    public int MaxScopeLength { get; set; } = Scope.MaxLength;
+
     internal sealed class Validator : IValidateOptions<UserTokenManagementOptions>
     {
         public ValidateOptionsResult Validate(string? name, UserTokenManagementOptions options)
@@ -99,6 +107,11 @@ public sealed class UserTokenManagementOptions
             if (options.MaxIdentityTokenLength <= 0)
             {
                 errors.Add($"{nameof(UserTokenManagementOptions)}.{nameof(MaxIdentityTokenLength)} must be greater than zero.");
+            }
+
+            if (options.MaxScopeLength <= 0)
+            {
+                errors.Add($"{nameof(UserTokenManagementOptions)}.{nameof(MaxScopeLength)} must be greater than zero.");
             }
 
             return errors.Count > 0

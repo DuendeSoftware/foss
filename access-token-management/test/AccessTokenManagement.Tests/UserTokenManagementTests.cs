@@ -381,6 +381,96 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
     }
 
     [Fact]
+    public async Task When_refresh_response_scope_exceeds_1024_and_MaxScopeLength_is_raised_then_new_access_token_is_returned()
+    {
+        AppHost.OnConfigureServices += services =>
+            services.Configure<UserTokenManagementOptions>(o => o.MaxScopeLength = Scope.MaxLength * 2);
+
+        var longScope = new string('a', Scope.MaxLength + 1);
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            token_type = "tokentype",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        var refreshTokenResponse = new
+        {
+            id_token = "refreshed_id_token",
+            access_token = "refreshed_access_token",
+            token_type = "tokentype",
+            expires_in = 3600,
+            refresh_token = "refreshed_refresh_token",
+            scope = longScope,
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "refresh_token")
+            .WithFormData("refresh_token", "initial_refresh_token")
+            .Respond("application/json", JsonSerializer.Serialize(refreshTokenResponse));
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+
+        var response = await AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token"), _ct);
+        var token = await response.Content.ReadFromJsonAsync<UserTokenModel>(_ct);
+        token.ShouldNotBeNull();
+        token.AccessToken.ShouldBe("refreshed_access_token");
+        token.Scope.ShouldBe(longScope);
+    }
+
+    [Fact]
+    public async Task When_refresh_response_scope_exceeds_default_MaxScopeLength_then_GetUserAccessTokenAsync_throws_naming_the_option()
+    {
+        var longScope = new string('a', Scope.MaxLength + 1);
+        var mockHttp = new MockHttpMessageHandler();
+        AppHost.IdentityServerHttpHandler = mockHttp;
+
+        var initialTokenResponse = new
+        {
+            id_token = IdentityServerHost.CreateIdToken("1", "web"),
+            access_token = "initial_access_token",
+            token_type = "tokentype",
+            expires_in = 10,
+            refresh_token = "initial_refresh_token",
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "authorization_code")
+            .Respond("application/json", JsonSerializer.Serialize(initialTokenResponse));
+
+        var refreshTokenResponse = new
+        {
+            id_token = "refreshed_id_token",
+            access_token = "refreshed_access_token",
+            token_type = "tokentype",
+            expires_in = 3600,
+            refresh_token = "refreshed_refresh_token",
+            scope = longScope,
+        };
+        mockHttp.When("/connect/token")
+            .WithFormData("grant_type", "refresh_token")
+            .WithFormData("refresh_token", "initial_refresh_token")
+            .Respond("application/json", JsonSerializer.Serialize(refreshTokenResponse));
+
+        await InitializeAsync();
+        await AppHost.LoginAsync("alice");
+
+        var exception = await Should.ThrowAsync<InvalidOperationException>(
+            () => AppHost.BrowserClient.GetAsync(AppHost.Url("/user_token"), _ct));
+
+        exception.Message.ShouldContain("UserTokenManagementOptions.MaxScopeLength");
+        exception.Message.ShouldContain(Scope.MaxLength.ToString());
+        exception.Message.ShouldNotContain(longScope);
+    }
+
+    [Fact]
     public async Task Short_token_lifetime_should_trigger_refresh()
     {
         // This test makes an initial token request using code flow and then

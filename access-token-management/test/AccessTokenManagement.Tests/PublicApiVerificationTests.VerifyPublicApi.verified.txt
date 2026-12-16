@@ -115,6 +115,7 @@
         public System.TimeSpan DefaultCacheLifetime { get; set; }
         public System.TimeSpan? LocalCacheExpiration { get; set; }
         public int MaxAccessTokenLength { get; set; }
+        public int MaxScopeLength { get; set; }
         public string NonceStoreKeyPrefix { get; set; }
         public bool UseCacheAutoTuning { get; set; }
     }
@@ -235,8 +236,11 @@
         public Scope() { }
         public override string ToString() { }
         public static Duende.AccessTokenManagement.Scope Parse(string value) { }
+        public static Duende.AccessTokenManagement.Scope Parse(string value, int maxLength) { }
         public static Duende.AccessTokenManagement.Scope? ParseOrDefault(string? value) { }
+        public static Duende.AccessTokenManagement.Scope? ParseOrDefault(string? value, int maxLength) { }
         public static bool TryParse(string value, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Duende.AccessTokenManagement.Scope? parsed, out string[] errors) { }
+        public static bool TryParse(string value, int maxLength, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Duende.AccessTokenManagement.Scope? parsed, out string[] errors) { }
         public static string op_Implicit(Duende.AccessTokenManagement.Scope value) { }
     }
     public static class ServiceCollectionExtensions

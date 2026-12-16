@@ -60,12 +60,33 @@ public sealed class ClientCredentialsTokenManagementOptions
     /// </summary>
     public int MaxAccessTokenLength { get; set; } = AccessToken.MaxLength;
 
+    /// <summary>
+    /// The maximum accepted length of the scope returned by the token endpoint for client credentials tokens.
+    /// The limit is applied to token endpoint responses, before a token is cached. Tokens read back from the
+    /// cache are not checked again. Requested scopes are still limited to <see cref="Scope.MaxLength"/>. The
+    /// value must be greater than zero. The default is <see cref="Scope.MaxLength"/>.
+    /// </summary>
+    public int MaxScopeLength { get; set; } = Scope.MaxLength;
+
     internal sealed class Validator : IValidateOptions<ClientCredentialsTokenManagementOptions>
     {
-        public ValidateOptionsResult Validate(string? name, ClientCredentialsTokenManagementOptions options) =>
-            options.MaxAccessTokenLength <= 0
-                ? ValidateOptionsResult.Fail(
-                    $"{nameof(ClientCredentialsTokenManagementOptions)}.{nameof(MaxAccessTokenLength)} must be greater than zero.")
+        public ValidateOptionsResult Validate(string? name, ClientCredentialsTokenManagementOptions options)
+        {
+            var errors = new List<string>();
+
+            if (options.MaxAccessTokenLength <= 0)
+            {
+                errors.Add($"{nameof(ClientCredentialsTokenManagementOptions)}.{nameof(MaxAccessTokenLength)} must be greater than zero.");
+            }
+
+            if (options.MaxScopeLength <= 0)
+            {
+                errors.Add($"{nameof(ClientCredentialsTokenManagementOptions)}.{nameof(MaxScopeLength)} must be greater than zero.");
+            }
+
+            return errors.Count > 0
+                ? ValidateOptionsResult.Fail(errors)
                 : ValidateOptionsResult.Success;
+        }
     }
 }
