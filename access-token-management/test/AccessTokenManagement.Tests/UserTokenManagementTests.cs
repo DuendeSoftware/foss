@@ -1142,8 +1142,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             {
                 StatusCode = HttpStatusCode.Unauthorized,
                 Kind = TokenFailureKind.ErrorResponse,
-                OAuthError = "invalid_grant",
-                OAuthErrorDescription = "expired"
+                OAuthError = "invalid_grant"
             }
         },
         {
@@ -1214,8 +1213,7 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
             {
                 StatusCode = HttpStatusCode.OK,
                 Kind = TokenFailureKind.InvalidResponse,
-                OAuthError = "invalid_grant",
-                OAuthErrorDescription = "expired"
+                OAuthError = "invalid_grant"
             }
         },
     };

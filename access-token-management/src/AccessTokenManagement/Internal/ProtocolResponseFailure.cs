@@ -28,8 +28,7 @@ internal static class ProtocolResponseFailure
         {
             StatusCode = StatusCode(response),
             Kind = Kind(response),
-            OAuthError = BodyString(response, "error"),
-            OAuthErrorDescription = BodyString(response, "error_description")
+            OAuthError = BodyString(response, "error")
         };
 
     // IdentityModel's IsError throws when the body is valid JSON but not an object, so check this before reading it.

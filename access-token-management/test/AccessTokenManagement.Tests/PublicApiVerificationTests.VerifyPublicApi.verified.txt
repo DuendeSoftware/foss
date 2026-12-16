@@ -144,7 +144,6 @@
         public string? ErrorDescription { get; init; }
         public Duende.AccessTokenManagement.TokenFailureKind? Kind { get; init; }
         public string? OAuthError { get; init; }
-        public string? OAuthErrorDescription { get; init; }
         public System.Net.HttpStatusCode? StatusCode { get; init; }
         public override string ToString() { }
     }

@@ -1122,8 +1122,7 @@ public class ClientTokenManagementTests
             {
                 StatusCode = HttpStatusCode.Unauthorized,
                 Kind = TokenFailureKind.ErrorResponse,
-                OAuthError = "invalid_client",
-                OAuthErrorDescription = "bad secret"
+                OAuthError = "invalid_client"
             }
         },
         {
@@ -1203,8 +1202,7 @@ public class ClientTokenManagementTests
             {
                 StatusCode = HttpStatusCode.OK,
                 Kind = TokenFailureKind.InvalidResponse,
-                OAuthError = "invalid_client",
-                OAuthErrorDescription = "bad secret"
+                OAuthError = "invalid_client"
             }
         },
     };

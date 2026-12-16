@@ -7,7 +7,7 @@ namespace Duende.AccessTokenManagement;
 
 /// <summary>
 /// Represents a protocol-level token acquisition failure.
-/// <see cref="StatusCode"/>, <see cref="Kind"/>, <see cref="OAuthError"/> and <see cref="OAuthErrorDescription"/>
+/// <see cref="StatusCode"/>, <see cref="Kind"/> and <see cref="OAuthError"/>
 /// describe the failed token request.
 /// </summary>
 /// <param name="Error">The OAuth/OIDC error code.</param>
@@ -25,14 +25,9 @@ public sealed record FailedResult(string Error, string? ErrorDescription = null)
     public TokenFailureKind? Kind { get; init; }
 
     /// <summary>
-    /// The <c>error</c> member of the token endpoint's JSON response body, whatever the status. Null when absent.
+    /// The <c>error</c> member of the token endpoint's JSON response body, whatever the status. Null when the body is not a JSON object, or the member is absent or not a JSON string.
     /// </summary>
     public string? OAuthError { get; init; }
-
-    /// <summary>
-    /// The <c>error_description</c> member of the token endpoint's JSON response body, whatever the status. Null when absent.
-    /// </summary>
-    public string? OAuthErrorDescription { get; init; }
 
     /// <summary>
     /// Formats the failure details for logging and diagnostics.

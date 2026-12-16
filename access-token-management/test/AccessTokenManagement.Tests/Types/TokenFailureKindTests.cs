@@ -51,7 +51,7 @@ public class TokenFailureKindTests
 
         var json = JsonSerializer.Serialize(failure, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
-        json.ShouldBe("""{"error":"Connection refused","errorDescription":"unknown","statusCode":null,"kind":"no_response","oAuthError":null,"oAuthErrorDescription":null}""");
+        json.ShouldBe("""{"error":"Connection refused","errorDescription":"unknown","statusCode":null,"kind":"no_response","oAuthError":null}""");
     }
 
     public static TheoryData<string, TokenFailureKind> WellKnownKinds => new()
