@@ -125,6 +125,8 @@ public abstract class DiscoveryPolicyTestsBase
     [InlineData("https://authority/tenant1/sub\t#x")]
     [InlineData("https://authority/tenant1/sub\n?x=1")]
     [InlineData("https://authority/tenant1/sub\t/")]
+    [InlineData("https://authority/tenant1/sub\r/")]
+    [InlineData("https://authority/tenant1/sub\n/")]
     [InlineData("https://authority/tenant1/..\t/")]
     [InlineData("https://authority/tenant1/.. /")]
     public void When_authority_has_a_path_and_endpoint_has_whitespace_or_control_characters_in_its_path_then_endpoint_is_rejected(string endpoint)
