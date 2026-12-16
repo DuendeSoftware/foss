@@ -46,7 +46,8 @@ public sealed class AuthorityUrlValidationStrategy : IAuthorityValidationStrateg
             return AuthorityValidationResult.CreateError("endpoint is empty");
         }
 
-        if (!Uri.TryCreate(endpoint.RemoveTrailingSlash(), UriKind.Absolute, out var endpointUrl))
+        if (!Uri.TryCreate(endpoint.RemoveTrailingSlash(), UriKind.Absolute, out var endpointUrl) ||
+            !Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointAsWritten))
         {
             return AuthorityValidationResult.CreateError("Endpoint is not a valid URL");
         }
@@ -61,11 +62,11 @@ public sealed class AuthorityUrlValidationStrategy : IAuthorityValidationStrateg
             var expectedString = authorityUrl.ToString();
             var testString = endpointUrl.ToString();
 
-            if (testString.StartsWith(expectedString, StringComparison.Ordinal))
+            if (EndpointBaseAddress.StartsWithBaseAddress(testString, expectedString, StringComparison.Ordinal) &&
+                EndpointBaseAddress.IsPathWithinBaseAddress(endpointAsWritten, authorityUrl, StringComparison.Ordinal))
             {
                 return AuthorityValidationResult.SuccessResult;
             }
-
         }
 
         var expectedBaseAddresses = string.Join(",", allowedAuthorities);

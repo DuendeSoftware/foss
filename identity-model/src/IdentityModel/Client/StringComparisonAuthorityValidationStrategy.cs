@@ -41,7 +41,10 @@ public sealed class StringComparisonAuthorityValidationStrategy : IAuthorityVali
     }
 
     /// <summary>
-    /// String "starts with" comparison between endpoint and allowed authorities.
+    /// String "starts with" comparison between endpoint and allowed authorities. The match must end at a path
+    /// segment boundary. When the authority has a path, the endpoint's path, as written, must not contain dot
+    /// segments (also percent-encoded or with parameters), percent-encoded separators, double-encoded characters
+    /// or control characters, and its segments must start with the authority's segments.
     /// </summary>
     /// <param name="endpoint"></param>
     /// <param name="allowedAuthorities"></param>
@@ -53,9 +56,14 @@ public sealed class StringComparisonAuthorityValidationStrategy : IAuthorityVali
             return AuthorityValidationResult.CreateError("endpoint is empty");
         }
 
+        Uri.TryCreate(endpoint, UriKind.Absolute, out var endpointUrl);
+
         foreach (var authority in allowedAuthorities)
         {
-            if (endpoint.StartsWith(authority, _stringComparison))
+            if (endpointUrl != null &&
+                EndpointBaseAddress.StartsWithBaseAddress(endpoint, authority, _stringComparison) &&
+                Uri.TryCreate(authority, UriKind.Absolute, out var authorityUrl) &&
+                EndpointBaseAddress.IsPathWithinBaseAddress(endpointUrl, authorityUrl, _stringComparison))
             {
                 return AuthorityValidationResult.SuccessResult;
             }
