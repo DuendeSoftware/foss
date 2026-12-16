@@ -49,6 +49,7 @@ internal class OpenIdConnectConfigurationService(
         catch (Exception e)
         {
             // IdentityModel records the metadata response status on an inner exception, not on the one it throws.
+            // Its exception chain is not exposed: it can carry the metadata response body.
             HttpStatusCode? statusCode = null;
             for (var current = (Exception?)e; current != null && statusCode == null; current = current.InnerException)
             {
@@ -57,7 +58,7 @@ internal class OpenIdConnectConfigurationService(
 
             throw new InvalidOperationException(
                 $"Unable to load OpenID configuration for configured scheme: {e.Message}",
-                new HttpRequestException(e.Message, e, statusCode));
+                new HttpRequestException(e.Message, null, statusCode));
         }
 
         if (configuration.TokenEndpoint == null)

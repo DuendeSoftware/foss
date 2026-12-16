@@ -1009,26 +1009,23 @@ public class UserTokenManagementTests(ITestOutputHelper output) : IntegrationTes
         outer.ShouldBeOfType<InvalidOperationException>();
         var inner = outer.InnerException.ShouldBeOfType<HttpRequestException>();
         inner.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        var configurationException = inner.InnerException.ShouldBeOfType<InvalidOperationException>();
-        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {configurationException.Message}");
-        var transport = configurationException.InnerException.ShouldBeOfType<IOException>();
-        transport.Data[HttpDocumentRetriever.StatusCode].ShouldBe(HttpStatusCode.NotFound);
+        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {inner.Message}");
+        inner.InnerException.ShouldBeNull();
     }
 
     [Fact]
-    public async Task Metadata_connection_refused_at_refresh_should_throw_without_a_status_and_with_the_transport_exception_in_the_chain()
+    public async Task Metadata_connection_refused_at_refresh_should_throw_without_a_status()
     {
-        var refused = new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused");
         var metadataHttp = new MockHttpMessageHandler();
-        metadataHttp.When("*").Throw(refused);
+        metadataHttp.When("*").Throw(new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"));
 
         var outer = await GetTokenWithFailingMetadataAsync(metadataHttp);
 
         outer.ShouldBeOfType<InvalidOperationException>();
         var inner = outer.InnerException.ShouldBeOfType<HttpRequestException>();
         inner.StatusCode.ShouldBeNull();
-        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {inner.InnerException!.Message}");
-        inner.InnerException.InnerException!.InnerException.ShouldBeSameAs(refused);
+        outer.Message.ShouldBe($"Unable to load OpenID configuration for configured scheme: {inner.Message}");
+        inner.InnerException.ShouldBeNull();
     }
 
     [Fact]
