@@ -32,22 +32,62 @@ public class WorkerManual : BackgroundService
             var client = _clientFactory.CreateClient();
             client.BaseAddress = new Uri("https://demo.duendesoftware.com/api/");
 
-            var token = await _tokenManagementService.GetAccessTokenAsync(ClientCredentialsClientName.Parse("demo"), ct: stoppingToken).GetToken();
-            client.SetBearerToken(token.AccessToken.ToString());
-
-            var response = await client.GetAsync("test", stoppingToken);
-
-            if (response.IsSuccessStatusCode)
+            TokenResult<ClientCredentialsToken>? result = null;
+            for (var attempt = 1; attempt <= 3; attempt++)
             {
-                var content = await response.Content.ReadAsStringAsync(stoppingToken);
-                _logger.LogInformation("API response: {response}", content);
+                if (attempt > 1)
+                {
+                    await Task.Delay((attempt - 1) * 1000, stoppingToken);
+                }
+
+                result = await _tokenManagementService.GetAccessTokenAsync(ClientCredentialsClientName.Parse("demo"), ct: stoppingToken);
+                if (result.Succeeded || !IsTransient(result.FailedResult))
+                {
+                    break;
+                }
+            }
+
+            if (!result!.Succeeded)
+            {
+                _logger.LogError("Could not get a token: {kind} {statusCode} {error}",
+                    result.FailedResult.Kind, result.FailedResult.StatusCode, result.FailedResult.OAuthError);
             }
             else
             {
-                _logger.LogError("API returned: {statusCode}", response.StatusCode);
+                client.SetBearerToken(result.Token.AccessToken.ToString());
+
+                var response = await client.GetAsync("test", stoppingToken);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    var content = await response.Content.ReadAsStringAsync(stoppingToken);
+                    _logger.LogInformation("API response: {response}", content);
+                }
+                else
+                {
+                    _logger.LogError("API returned: {statusCode}", response.StatusCode);
+                }
             }
 
             await Task.Delay(6000, stoppingToken);
         }
+    }
+
+    private static bool IsTransient(FailedResult failure)
+    {
+        if (failure.Kind == TokenFailureKind.NoResponse)
+        {
+            return true;
+        }
+
+        if (failure.Kind == TokenFailureKind.ErrorResponse)
+        {
+            var status = (int?)failure.StatusCode;
+            return status is 408 or 429 or >= 500 and <= 599
+                // Only DPoP clients get use_dpop_nonce. Each attempt is challenged again and retried once with the server's current nonce, so a later attempt can succeed.
+                || status == 400 && failure.OAuthError == "use_dpop_nonce";
+        }
+
+        return false;
     }
 }

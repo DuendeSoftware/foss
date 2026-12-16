@@ -120,7 +120,8 @@ internal class ClientCredentialsTokenClient(
         // Retry policy: if we get a DPoP nonce error, retry with the server nonce
         // Note, it's not possible to implement this using Polly, because you can inject
         // a (already configured) http client.
-        if (response.IsError // There was an error
+        if (!ProtocolResponseFailure.HasNonObjectBody(response)
+            && response.IsError // There was an error
             && DPoPErrors.IsDPoPError(response.Error) // for DPOP
             && dpopJsonWebKey != null // And we have the information needed to request a new key
             && response.DPoPNonce != null)
@@ -153,14 +154,24 @@ internal class ClientCredentialsTokenClient(
             }
         }
 
+        if (ProtocolResponseFailure.HasNonObjectBody(response))
+        {
+            var invalidBody = response.ToNonObjectBodyFailure("unknown");
+            metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.ClientCredentials, invalidBody.Error);
+            logger.FailedToRequestAccessTokenForClient(LogLevel.Error, clientName, invalidBody.StatusCode, invalidBody.Error, null, invalidBody.ErrorDescription);
+
+            return invalidBody;
+        }
+
         if (response.IsError)
         {
             // Turns out token retrieval (even after possible retry) has failed.
             // Return it as a failure.
             metrics.TokenRetrievalFailed(request.ClientId, AccessTokenManagementMetrics.TokenRequestType.ClientCredentials, response.Error);
-            logger.FailedToRequestAccessTokenForClient(LogLevel.Error, clientName, response.Error, response.ErrorDescription);
+            var failure = response.ToFailedResult(response.Error ?? "Failed to acquire access token", response.ErrorDescription ?? "unknown");
+            logger.FailedToRequestAccessTokenForClient(LogLevel.Error, clientName, failure.StatusCode, response.Error, failure.OAuthError, response.ErrorDescription);
 
-            return TokenResult.Failure(response.Error ?? "Failed to acquire access token", response.ErrorDescription ?? "unknown");
+            return failure;
         }
 
         var token = new ClientCredentialsToken

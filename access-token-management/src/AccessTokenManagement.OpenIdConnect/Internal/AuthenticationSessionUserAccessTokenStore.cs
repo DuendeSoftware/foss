@@ -59,14 +59,14 @@ internal class AuthenticationSessionUserAccessTokenStore(
         {
             logger.CannotAuthenticateSchemeToAcquireUserAccessToken(LogLevel.Information, parameters.SignInScheme);
 
-            return new FailedResult("Cannot authenticate scheme");
+            return new FailedResult("Cannot authenticate scheme") { Kind = TokenFailureKind.NotRequested };
         }
 
         if (result.Properties == null)
         {
             logger.AuthenticationResultPropertiesAreNullAfterAuthenticate(LogLevel.Information, parameters.SignInScheme);
 
-            return new FailedResult("Cannot authenticate scheme");
+            return new FailedResult("Cannot authenticate scheme") { Kind = TokenFailureKind.NotRequested };
         }
 
         return tokensInProps.GetUserToken(result.Properties, parameters);

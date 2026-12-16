@@ -807,10 +807,10 @@ namespace Duende.AccessTokenManagement.Internal
         }
 
         /// <summary>
-        /// Logs "Error refreshing access token. Error = {Error}, Description: {ErrorDescription}".
+        /// Logs "Error refreshing access token. StatusCode = {StatusCode}, Error = {Error}, OAuthError = {OAuthError}, Description: {ErrorDescription}".
         /// </summary>
         [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Gen.Logging", "9.9.0.0")]
-        public static  void FailedToRefreshAccessToken(this global::Microsoft.Extensions.Logging.ILogger logger, global::Microsoft.Extensions.Logging.LogLevel logLevel, string? error, string? errorDescription)
+        public static  void FailedToRefreshAccessToken(this global::Microsoft.Extensions.Logging.ILogger logger, global::Microsoft.Extensions.Logging.LogLevel logLevel, global::System.Net.HttpStatusCode? statusCode, string? error, string? oAuthError, string? errorDescription)
         {
             if (!logger.IsEnabled(logLevel))
             {
@@ -819,9 +819,11 @@ namespace Duende.AccessTokenManagement.Internal
 
             var state = global::Microsoft.Extensions.Logging.LoggerMessageHelper.ThreadLocalState;
 
-            _ = state.ReserveTagSpace(3);
-            state.TagArray[2] = new("{OriginalFormat}", "Error refreshing access token. Error = {Error}, Description: {ErrorDescription}");
-            state.TagArray[1] = new("Error", error);
+            _ = state.ReserveTagSpace(5);
+            state.TagArray[4] = new("{OriginalFormat}", "Error refreshing access token. StatusCode = {StatusCode}, Error = {Error}, OAuthError = {OAuthError}, Description: {ErrorDescription}");
+            state.TagArray[3] = new("StatusCode", statusCode);
+            state.TagArray[2] = new("Error", error);
+            state.TagArray[1] = new("OAuthError", oAuthError);
             state.TagArray[0] = new("ErrorDescription", errorDescription);
 
             logger.Log(
@@ -831,10 +833,12 @@ namespace Duende.AccessTokenManagement.Internal
                 null,
                 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Gen.Logging", "9.9.0.0")] static string (s, _) =>
                 {
-                    var error = s.TagArray[1].Value ?? "(null)";
+                    var statusCode = s.TagArray[3].Value;
+                    var error = s.TagArray[2].Value ?? "(null)";
+                    var oAuthError = s.TagArray[1].Value ?? "(null)";
                     var errorDescription = s.TagArray[0].Value ?? "(null)";
                     
-                    return string.Create(global::System.Globalization.CultureInfo.InvariantCulture, $"Error refreshing access token. Error = {error}, Description: {errorDescription}");
+                    return string.Create(global::System.Globalization.CultureInfo.InvariantCulture, $"Error refreshing access token. StatusCode = {statusCode}, Error = {error}, OAuthError = {oAuthError}, Description: {errorDescription}");
                 });
 
             state.Clear();
@@ -1008,10 +1012,10 @@ namespace Duende.AccessTokenManagement.Internal
         }
 
         /// <summary>
-        /// Logs "Error requesting access token for client {ClientName}. Error = {Error}, Description: {ErrorDescription}".
+        /// Logs "Error requesting access token for client {ClientName}. StatusCode = {StatusCode}, Error = {Error}, OAuthError = {OAuthError}, Description: {ErrorDescription}".
         /// </summary>
         [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Gen.Logging", "9.9.0.0")]
-        public static  void FailedToRequestAccessTokenForClient(this global::Microsoft.Extensions.Logging.ILogger logger, global::Microsoft.Extensions.Logging.LogLevel logLevel, global::Duende.AccessTokenManagement.ClientCredentialsClientName clientName, string? error, string? errorDescription)
+        public static  void FailedToRequestAccessTokenForClient(this global::Microsoft.Extensions.Logging.ILogger logger, global::Microsoft.Extensions.Logging.LogLevel logLevel, global::Duende.AccessTokenManagement.ClientCredentialsClientName clientName, global::System.Net.HttpStatusCode? statusCode, string? error, string? oAuthError, string? errorDescription)
         {
             if (!logger.IsEnabled(logLevel))
             {
@@ -1020,10 +1024,12 @@ namespace Duende.AccessTokenManagement.Internal
 
             var state = global::Microsoft.Extensions.Logging.LoggerMessageHelper.ThreadLocalState;
 
-            _ = state.ReserveTagSpace(4);
-            state.TagArray[3] = new("{OriginalFormat}", "Error requesting access token for client {ClientName}. Error = {Error}, Description: {ErrorDescription}");
-            state.TagArray[2] = new("ClientName", clientName.ToString());
-            state.TagArray[1] = new("Error", error);
+            _ = state.ReserveTagSpace(6);
+            state.TagArray[5] = new("{OriginalFormat}", "Error requesting access token for client {ClientName}. StatusCode = {StatusCode}, Error = {Error}, OAuthError = {OAuthError}, Description: {ErrorDescription}");
+            state.TagArray[4] = new("ClientName", clientName.ToString());
+            state.TagArray[3] = new("StatusCode", statusCode);
+            state.TagArray[2] = new("Error", error);
+            state.TagArray[1] = new("OAuthError", oAuthError);
             state.TagArray[0] = new("ErrorDescription", errorDescription);
 
             logger.Log(
@@ -1033,11 +1039,13 @@ namespace Duende.AccessTokenManagement.Internal
                 null,
                 [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Gen.Logging", "9.9.0.0")] static string (s, _) =>
                 {
-                    var clientName = s.TagArray[2].Value;
-                    var error = s.TagArray[1].Value ?? "(null)";
+                    var clientName = s.TagArray[4].Value;
+                    var statusCode = s.TagArray[3].Value;
+                    var error = s.TagArray[2].Value ?? "(null)";
+                    var oAuthError = s.TagArray[1].Value ?? "(null)";
                     var errorDescription = s.TagArray[0].Value ?? "(null)";
                     
-                    return string.Create(global::System.Globalization.CultureInfo.InvariantCulture, $"Error requesting access token for client {clientName}. Error = {error}, Description: {errorDescription}");
+                    return string.Create(global::System.Globalization.CultureInfo.InvariantCulture, $"Error requesting access token for client {clientName}. StatusCode = {statusCode}, Error = {error}, OAuthError = {oAuthError}, Description: {errorDescription}");
                 });
 
             state.Clear();

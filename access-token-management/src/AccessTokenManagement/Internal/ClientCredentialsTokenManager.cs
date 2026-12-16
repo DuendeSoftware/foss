@@ -80,7 +80,16 @@ internal class ClientCredentialsTokenManager(
         {
             // if there was an exception in the cache, we'll just retry without the cache and hope for the best
             logger.ExceptionWhileReadingFromCache(LogLevel.Warning, ex, clientName);
-            token = await RequestToken(cacheKey, clientName, parameters, cacheSettings, ct);
+            try
+            {
+                token = await RequestToken(cacheKey, clientName, parameters, cacheSettings, ct);
+            }
+            catch (PreventCacheException preventCacheException)
+            {
+                logger.WillNotCacheTokenResultWithError(LogLevel.Debug, clientName,
+                    preventCacheException.Failure.Error, preventCacheException.Failure.ErrorDescription);
+                return preventCacheException.Failure;
+            }
         }
 
         // Check if token has expired. Ideally, the cache lifetime auto-tuning should prevent this,

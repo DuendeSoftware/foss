@@ -2,9 +2,12 @@
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
 
+using System.Net;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace Duende.AccessTokenManagement.OpenIdConnect.Internal;
@@ -45,8 +48,17 @@ internal class OpenIdConnectConfigurationService(
         }
         catch (Exception e)
         {
+            // IdentityModel records the metadata response status on an inner exception, not on the one it throws.
+            // Its exception chain is not exposed: it can carry the metadata response body.
+            HttpStatusCode? statusCode = null;
+            for (var current = (Exception?)e; current != null && statusCode == null; current = current.InnerException)
+            {
+                statusCode = current.Data[HttpDocumentRetriever.StatusCode] as HttpStatusCode?;
+            }
+
             throw new InvalidOperationException(
-                $"Unable to load OpenID configuration for configured scheme: {e.Message}");
+                $"Unable to load OpenID configuration for configured scheme: {e.Message}",
+                new HttpRequestException(e.Message, null, statusCode));
         }
 
         if (configuration.TokenEndpoint == null)

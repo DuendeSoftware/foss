@@ -11,6 +11,7 @@ internal class OTelParameters
 {
     public const string Scheme = "Scheme";
     public const string Error = "Error";
+    public const string OAuthError = "OAuthError";
     public const string ErrorDescription = "ErrorDescription";
     public const string Url = "Url";
     public const string ClientId = "ClientId";
