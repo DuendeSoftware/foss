@@ -1,6 +1,7 @@
 // Copyright (c) Duende Software. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See LICENSE in the project root for license information.
 
+using System.Net;
 using System.Text.Json;
 
 namespace Duende.AccessTokenManagement.Types;
@@ -52,6 +53,21 @@ public class TokenFailureKindTests
         var json = JsonSerializer.Serialize(failure, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
         json.ShouldBe("""{"error":"Connection refused","errorDescription":"unknown","statusCode":null,"kind":"no_response","oAuthError":null}""");
+    }
+
+    [Fact]
+    public void Failed_result_kind_should_deserialize_from_its_string_value()
+    {
+        var json = """{"error":"Service Unavailable","errorDescription":"unknown","statusCode":503,"kind":"error_response","oAuthError":"temporarily_unavailable"}""";
+
+        var failure = JsonSerializer.Deserialize<FailedResult>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        failure.ShouldBe(new FailedResult("Service Unavailable", "unknown")
+        {
+            StatusCode = HttpStatusCode.ServiceUnavailable,
+            Kind = TokenFailureKind.ErrorResponse,
+            OAuthError = "temporarily_unavailable"
+        });
     }
 
     public static TheoryData<string, TokenFailureKind> WellKnownKinds => new()
