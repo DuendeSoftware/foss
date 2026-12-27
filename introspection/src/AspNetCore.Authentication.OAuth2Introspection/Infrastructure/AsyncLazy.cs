@@ -20,15 +20,15 @@ internal sealed class AsyncLazy<T>
         get
         {
             //If the lazy value is not yet created, we should just return the lazy value (which will create it)
-            //If the value has been created and the value (which is a Task<T>) is not faulted, we should just return the value;
-            if (!(_lazyTaskFactory.IsValueCreated && _lazyTaskFactory.Value.IsFaulted))
+            //If the value has been created and the value (which is a Task<T>) is not faulted or canceled, we should just return the value;
+            if (!HasFailed(_lazyTaskFactory))
             {
                 return _lazyTaskFactory.Value;
             }
 
             lock (_lazyInitializationGuard)
             {
-                if (_lazyTaskFactory.IsValueCreated && _lazyTaskFactory.Value.IsFaulted)
+                if (HasFailed(_lazyTaskFactory))
                 {
                     _lazyTaskFactory = InitLazy(_taskFactory);
                 }
@@ -37,6 +37,10 @@ internal sealed class AsyncLazy<T>
             }
         }
     }
+
+    // A timeout of the HttpClient surfaces as a canceled task rather than a faulted one.
+    private static bool HasFailed(Lazy<Task<T>> lazyTask) =>
+        lazyTask.IsValueCreated && (lazyTask.Value.IsFaulted || lazyTask.Value.IsCanceled);
 
     private static Lazy<Task<T>> InitLazy(Func<Task<T>> taskFactory) =>
         new Lazy<Task<T>>(() => Task.Run(taskFactory));

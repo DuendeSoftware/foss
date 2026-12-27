@@ -30,6 +30,8 @@ public class IntrospectionEndpointHandler : DelegatingHandler
 
     public bool IsDiscoveryFailureTest { get; set; } = false;
 
+    public bool IsDiscoveryTimeoutTest { get; set; } = false;
+
     public IntrospectionEndpointHandler(Behavior behavior, TimeSpan? ttl = null)
     {
         _behavior = behavior;
@@ -56,6 +58,12 @@ public class IntrospectionEndpointHandler : DelegatingHandler
         if (IsDiscoveryFailureTest)
         {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+
+        if (IsDiscoveryTimeoutTest)
+        {
+            // This is how HttpClient reports that its Timeout elapsed.
+            return Task.FromException<HttpResponseMessage>(new TaskCanceledException("Timed out", new TimeoutException()));
         }
 
         if (request.RequestUri!.AbsoluteUri == "https://authority.com/.well-known/openid-configuration")

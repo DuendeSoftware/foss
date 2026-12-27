@@ -695,6 +695,22 @@ public class Introspection
     }
 
     [Fact]
+    public async Task ActiveToken_With_Discovery_Timeout_On_First_Request()
+    {
+        var handler = new IntrospectionEndpointHandler(IntrospectionEndpointHandler.Behavior.Active);
+
+        var client = await PipelineFactory.CreateClient(o => _options(o), handler);
+        client.SetBearerToken("sometoken");
+
+        handler.IsDiscoveryTimeoutTest = true;
+        await Should.ThrowAsync<TaskCanceledException>(() => client.GetAsync("http://test", _ct));
+
+        handler.IsDiscoveryTimeoutTest = false;
+        var result = await client.GetAsync("http://test", _ct);
+        result.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task ActiveToken_RequestSending_AdditionalParameter_with_inline_event()
     {
         var handler = new IntrospectionEndpointHandler(IntrospectionEndpointHandler.Behavior.Active);
